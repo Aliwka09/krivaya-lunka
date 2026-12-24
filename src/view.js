@@ -1,5 +1,5 @@
 // Рендер: камера, свет, качество. Сам подстраивается под мощность устройства и частоту экрана.
-import { T } from './kit.js';
+import { T, gfx } from './kit.js';
 import { THEME } from './world.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -86,7 +86,7 @@ export class View {
     this.adapt(dt); if (this.dirty) this.resize();
     const c = this.cam, h = 2 * 200 * Math.tan(c.fov * Math.PI / 360) * 1.02; this.sky.scale.set(h * c.aspect, h, 1);
     if (this.level === 0 && ++this.fc & 1) this.r.shadowMap.needsUpdate = true; // на слабых тени обновляются через кадр
-    if (this.comp) this.comp.render(dt); else this.r.render(this.scene, c);
+    gfx.linear = !!this.comp; if (this.comp) this.comp.render(dt); else this.r.render(this.scene, c);
     if ((this.kc = (this.kc || 0) + 1) % 30 === 0) this.keep();
   }
   project(x, y, z) { const v = this.tmp.set(x, y, z).project(this.cam); return [(v.x + 1) * this.w / 2, (1 - v.y) * this.h / 2, v.z < 1]; }

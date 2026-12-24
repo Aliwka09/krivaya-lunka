@@ -1,6 +1,8 @@
 // Общие 3D-кирпичики: материалы, запекание сеток, частицы.
 import * as T from 'three';
 export { T };
+// linear: кадр собирается со свечением (смешивание в линейном цвете). Без него прозрачные тени выходят вдвое темнее, это учитывает world.js
+export const gfx = { linear: true };
 export const M = (c, o = {}) => new T.MeshStandardMaterial({ color: c, roughness: .72, ...o });
 export const add = (p, g, m, x = 0, y = 0, z = 0) => { const o = new T.Mesh(g, m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; p.add(o); return o; };
 export function canvasTex(w, h, draw, rep) { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4; if (rep) { t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(rep, rep); } return t; }

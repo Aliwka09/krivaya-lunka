@@ -1,5 +1,5 @@
 // Собирает 3D-сцену лунки из данных карты: поле, борта, остров, декорации, препятствия.
-import { T, M, add, bake, dispose, canvasTex } from './kit.js';
+import { T, M, add, bake, dispose, canvasTex, gfx } from './kit.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { pc, buf, circ, caps, compile, inPoly, moverAt, hammerAng, MILL, HAM, HR } from '../shared/physics.js';
 const PI = Math.PI, rad = d => d * PI / 180;
@@ -17,7 +17,7 @@ function ext(g, mp, h, m, y = 0, bev = .05) { if (!mp.length) return null; const
 function flat(g, mp, m, y) { if (!mp.length) return null; const e = new T.ShapeGeometry(shapes(mp)); e.rotateX(-PI / 2); const o = add(g, e, m, 0, y, 0); o.castShadow = false; return o; }
 const uvDir = (o, d, s) => { const p = o.geometry.attributes.position, u = o.geometry.attributes.uv, c = Math.cos(rad(d)), q = Math.sin(rad(d)); for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = -p.getZ(i); u.setXY(i, (x * -q + y * c) * s, (x * c + y * q) * s); } };
 const checker = (a, b) => canvasTex(512, 512, (x) => { x.fillStyle = a; x.fillRect(0, 0, 512, 512); x.fillStyle = b; x.fillRect(0, 0, 256, 256); x.fillRect(256, 256, 256, 256); for (let i = 0; i < 16000; i++) { x.fillStyle = i % 2 ? 'rgba(255,255,255,.05)' : 'rgba(0,0,0,.05)'; x.fillRect(R() * 512, R() * 512, 2, 3); } }, .5);
-const chev = (bg, fg) => canvasTex(128, 128, x => { x.fillStyle = bg; x.fillRect(0, 0, 128, 128); x.strokeStyle = fg; x.lineWidth = 20; x.lineJoin = 'round'; x.beginPath(); x.moveTo(20, 40); x.lineTo(64, 88); x.lineTo(108, 40); x.stroke(); }, 1);
+const chev = (bg, fg) => canvasTex(128, 128, x => { x.fillStyle = bg; x.fillRect(0, 0, 128, 128); x.strokeStyle = fg; x.lineWidth = 20; x.lineJoin = 'round'; x.beginPath(); x.moveTo(20, 88); x.lineTo(64, 40); x.lineTo(108, 88); x.stroke(); }, 1);
 const cache = {}; const keep = (k, f) => { if (!cache[k]) { cache[k] = f(); cache[k].userData = { keep: true }; } return cache[k]; };
 
 // ---- декорации
@@ -133,8 +133,9 @@ export function buildHole(m, C = compile(m)) {
   // мягкие тени у бортов и предметов (дешёвая замена AO)
   const bx = x0 - 4, by = y0 - 4, bw = x1 - x0 + 8, bh = y1 - y0 + 8, px = 1024 / Math.max(bw, bh);
   const ao = canvasTex(Math.ceil(bw * px), Math.ceil(bh * px), (x, W, H) => { const X = v => (v - bx) * px, Y = v => H - (v - by) * px; const ring = mp => { for (const po of mp) for (const r of po) { x.beginPath(); r.forEach((p, i) => i ? x.lineTo(X(p[0]), Y(p[1])) : x.moveTo(X(p[0]), Y(p[1]))); x.closePath(); x.stroke(); } }; x.lineJoin = 'round'; for (let k = 0; k < 7; k++) { x.strokeStyle = 'rgba(30,18,40,.062)'; x.lineWidth = (.08 + k * .11) * px * 1.6; ring(C.floor); ring(outer); } for (const s of spots) { const g = x.createRadialGradient(X(s.x), Y(s.y), 0, X(s.x), Y(s.y), s.r * 1.15 * px); g.addColorStop(0, 'rgba(30,18,40,.42)'); g.addColorStop(1, 'rgba(30,18,40,0)'); x.fillStyle = g; x.fillRect(X(s.x) - s.r * 2 * px, Y(s.y) - s.r * 2 * px, s.r * 4 * px, s.r * 4 * px); } });
-  const am = () => new T.MeshBasicMaterial({ map: ao, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }), setUv = o => { if (!o) return; const p = o.geometry.attributes.position, u = o.geometry.attributes.uv; for (let i = 0; i < p.count; i++) u.setXY(i, (p.getX(i) - bx) / bw, (-p.getZ(i) - by) / bh); o.receiveShadow = false; o.renderOrder = 1; };
+  const ams = [], am = () => ams[ams.push(new T.MeshBasicMaterial({ map: ao, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 })) - 1], setUv = o => { if (!o) return; const p = o.geometry.attributes.position, u = o.geometry.attributes.uv; for (let i = 0; i < p.count; i++) u.setXY(i, (p.getX(i) - bx) / bw, (-p.getZ(i) - by) / bh); o.receiveShadow = false; o.renderOrder = 1; };
   setUv(flat(st, felt, am(), .192)); setUv(flat(st, pc.difference(isl(-.12), outer), am(), .006));
+  up.push(() => { const o = gfx.linear ? 1 : .45; for (const a of ams) a.opacity = o; });
   // задний план
   const cx = (x0 + x1) / 2, far = -y1 - 6;
   if (m.world === 'beach') { const sea = canvasTex(256, 256, x => { x.fillStyle = '#25b3d6'; x.fillRect(0, 0, 256, 256); x.strokeStyle = 'rgba(255,255,255,.28)'; x.lineWidth = 3; for (let i = 0; i < 22; i++) { const a = R() * 256, b = R() * 256; for (const o of [-256, 0, 256]) { x.beginPath(); x.arc(a + o, b, 10 + (i % 5) * 4, 3.5, 5.9); x.stroke(); } } }, 26); const o = add(st, new T.PlaneGeometry(160, 160).rotateX(-PI / 2), new T.MeshStandardMaterial({ map: sea, roughness: .25 }), cx, -.75, -(y0 + y1) / 2); o.castShadow = false; up.push(t => sea.offset.set(t * .012, Math.sin(t * .4) * .02)); }
