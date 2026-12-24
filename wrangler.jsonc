@@ -1,0 +1,8 @@
+{
+  "name": "krivaya-lunka",
+  "main": "server/worker.js",
+  "compatibility_date": "2026-09-01",
+  "assets": { "directory": "./dist", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
+  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "RoomBox" }, { "name": "SAVES", "class_name": "SaveBox" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RoomBox", "SaveBox"] }]
+}

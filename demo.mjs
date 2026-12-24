@@ -1,0 +1,7 @@
+// Собирает dist в один файл demo.html: игра с ботами без сервера.
+import fs from 'node:fs'; import { execSync } from 'node:child_process';
+execSync('node build.mjs', { stdio: 'inherit' });
+const b64 = (f, m) => `data:${m};base64,` + fs.readFileSync('dist' + f).toString('base64');
+let css = fs.readFileSync('dist/style.css', 'utf8').replace(/url\(["']?(\/fonts\/[^)"']+)["']?\)/g, (_, f) => `url(${b64(f, 'font/woff2')})`), js = fs.readFileSync('dist/app.js', 'utf8').replaceAll('</script', '<\\/script'), h = fs.readFileSync('dist/index.html', 'utf8');
+h = h.replace(/<link rel="(manifest|preload|apple-touch-icon|icon)"[^>]*>/g, '').replace(/<meta property="og:image"[^>]*>/, '').replace('</title>', '</title><meta name="claude:search" content="Кривая лунка: мобильная 3D-игра в мини-гольф с подлянками, матч против ботов. Игрок тянет пальцем от мяча и бьёт, проходит лунки в шести мирах, собирает кубики с пакостями, зарабатывает монеты и покупает героев, мячи и шапки. Мультяшный яркий стиль, на русском.">').replace(/<link rel="stylesheet"[^>]*>/, () => `<style>${css}</style>`).replace(/<script type="module" src="\/app\.js[^"]*"><\/script>/, () => `<script>window.DEMO=1</script><script type="module">${js}</script>`);
+fs.writeFileSync('demo.html', h); console.log('demo.html', (h.length / 1024 | 0) + ' KB', /src="\/|href="\//.test(h.replace(js, '')) ? 'ЕСТЬ внешние ссылки' : 'всё внутри');

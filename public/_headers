@@ -1,0 +1,7 @@
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: same-origin
+/sw.js
+  Cache-Control: no-cache, no-store, must-revalidate
+/fonts/*
+  Cache-Control: public, max-age=2592000
