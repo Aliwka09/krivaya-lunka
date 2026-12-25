@@ -86,7 +86,7 @@ export function compile(m) {
   for (const z of Z) if (z.d != null) { z.ux = Math.cos(rad(z.d)); z.uy = Math.sin(rad(z.d)); }
   const xs = segs.flatMap(s => [s[0], s[2]]), ys = segs.flatMap(s => [s[1], s[3]]);
   return { m, w, full, floorV, floor, segs, grid, Z, O, movers: O.filter(o => ['spin', 'slide', 'hammer', 'mill'].includes(o.t)), bumps: O.filter(o => o.t === 'bump'), portals: O.filter(o => o.t === 'portal'),
-    box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], fr: m.fr || 1 };
+    isl: floor.length > 1 && Z.some(z => z.t === 'pad'), box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], fr: m.fr || 1 };
 }
 // у каждого игрока своё место на старте
 export const startPos = (m, slot) => slot == null ? m.s : [m.s[0] + (slot % 2 ? .33 : -.33), m.s[1] + (slot > 1 ? -.36 : .3)];
@@ -108,17 +108,33 @@ function hit(b, nx, ny, wx, wy, e, minOut) {
   if (minOut) { const o = b.vx * nx + b.vy * ny; if (o < minOut) { b.vx += (minOut - o) * nx; b.vy += (minOut - o) * ny; } }
   return -vn;
 }
-// Борта. Если центр мяча оказался за бортом (упал на него сверху или вдавило), мяч возвращается внутрь.
+// Борта. Если центр мяча оказался за бортом (упал на него сверху или вдавило), мяч съезжает внутрь.
+// За шаг сдвигаем не дальше, чем мяч сам успел вдавиться: съезжает, а не перескакивает. on: опирается ли мяч о борт
 function walls(b, C, ev, rnd) {
+  const cap = Math.max(.07, speed(b) * DT + .01); let on = false;
   for (let it = 0; it < 4; it++) {
-    const l = C.grid.get(Math.floor(b.x) * 4096 + Math.floor(b.y)); if (!l) return;
+    const l = C.grid.get(Math.floor(b.x) * 4096 + Math.floor(b.y)); if (!l) return on;
     let best = b.r * b.r, bx = 0, by = 0, got = false;
     for (let i = 0; i < l.length; i++) { const q = l[i], d = sd2(q[0], q[1], q[2], q[3], b.x, b.y); if (d < best - 1e-9) { best = d; bx = q[0] + (q[2] - q[0]) * SU; by = q[1] + (q[3] - q[1]) * SU; got = true; } }
-    if (!got || best < 1e-12) return; const d = Math.sqrt(best), sg = d < .17 && !inPoly(C.floor, b.x, b.y) ? -1 : 1;
-    const nx = (b.x - bx) / d * sg, ny = (b.y - by) / d * sg; b.x = bx + nx * b.r; b.y = by + ny * b.r;
+    if (!got || best < 1e-12) return on; on = true; const d = Math.sqrt(best), sg = !inPoly(C.floor, b.x, b.y) ? -1 : 1;
+    const nx = (b.x - bx) / d * sg, ny = (b.y - by) / d * sg; const out = Math.min(cap, b.r - d * sg); b.x += nx * out; b.y += ny * out;
     const f = hit(b, nx, ny, 0, 0, b.cube ? .45 : .74);
     if (f > .5) { ev('wall', f); if (b.cube) { const j = (rnd() - .5) * 1.1, c = Math.cos(j), q = Math.sin(j), vx = b.vx; b.vx = vx * c - b.vy * q; b.vy = vx * q + b.vy * c; } }
+    if (out === cap) return on;
   }
+  return on;
+}
+// Мяч всё-таки приземлился за краем (сдуло или сбило в полёте): плавно съезжает обратно на поле, а не возвращается на место удара
+function pullIn(b, C) {
+  let best = 9, x = 0, y = 0; for (let i = 0; i < C.segs.length; i++) { const q = C.segs[i], d = sd2(q[0], q[1], q[2], q[3], b.x, b.y); if (d < best) { best = d; x = q[0] + (q[2] - q[0]) * SU; y = q[1] + (q[3] - q[1]) * SU; } }
+  if (best >= 9 || best < 1e-12) return false; const d = Math.sqrt(best), nx = (x - b.x) / d, ny = (y - b.y) / d; b.x += nx * .07; b.y += ny * .07; hit(b, nx, ny, 0, 0, 0); return true;
+}
+// Мяч летит выше борта и вот-вот покинет поле. Если приземлится на поле, пусть летит (срезать угол по воздуху можно),
+// если мимо, отскакивает от края как от борта. На картах из островов промах честный: мяч падает вниз.
+function air(b, C, ev, rnd) {
+  const l = C.grid.get(Math.floor(b.x) * 4096 + Math.floor(b.y)); if (!l) return; let near = false;
+  for (let i = 0; i < l.length && !near; i++) { const q = l[i]; near = sd2(q[0], q[1], q[2], q[3], b.x, b.y) < b.r * b.r; } if (!near) return;
+  const t = (b.vz + Math.sqrt(b.vz * b.vz + 2 * G * (b.z - WALL_H))) / G; if (!inPoly(C.floor, b.x + b.vx * t, b.y + b.vy * t)) walls(b, C, ev, rnd);
 }
 // Движущиеся препятствия. Возвращает true, если мяч сдвинули.
 function movers(b, C, t, ev) {
@@ -129,8 +145,8 @@ function movers(b, C, t, ev) {
     for (let i = 0; i < n * 5; i += 5) {
       const r = m0[i + 4] + b.r, dd = sd2(m0[i], m0[i + 1], m0[i + 2], m0[i + 3], b.x, b.y); if (dd >= r * r || dd < 1e-12) continue;
       const u = SU, d = Math.sqrt(dd), p = same ? m1 : m0, px = m0[i] + (m0[i + 2] - m0[i]) * u, py = m0[i + 1] + (m0[i + 3] - m0[i + 1]) * u, qx = p[i] + (p[i + 2] - p[i]) * u, qy = p[i + 1] + (p[i + 3] - p[i + 1]) * u;
-      // за один шаг выталкиваем не дальше .2: после заморозки мяч выезжает из препятствия, а не прыгает
-      const nx = (b.x - px) / d, ny = (b.y - py) / d, out = Math.min(r - d, .2); b.x += nx * out; b.y += ny * out; any = true;
+      // за один шаг выталкиваем не дальше .07: после заморозки мяч выезжает из препятствия, а не прыгает
+      const nx = (b.x - px) / d, ny = (b.y - py) / d, out = Math.min(r - d, .07); b.x += nx * out; b.y += ny * out; any = true;
       const f = hit(b, nx, ny, (px - qx) / dt, (py - qy) / dt, o.t === 'hammer' ? 1 : .55); if (f > .4 && b.mcd <= 0) { b.mcd = .09; ev('mover', f, o); }
     }
   }
@@ -150,6 +166,16 @@ function squeeze(b, C, t) {
 }
 const CATCH = 6.8, RIM = HR - .03;
 // Один шаг симуляции. ev(имя, сила) сообщает о событиях: wall, bump, mover, splash, ob, pad, portal, lip, sunk
+// Шаг мяча вместе с подлянками. ef: до какой секунды лунки действует каждая. Случайность своя у каждого мяча,
+// поэтому прогон вперёд и настоящий мяч совпадают точно.
+let cur = null; const own = () => { cur.rs = (cur.rs || 7919) * 16807 % 2147483647; return cur.rs / 2147483647; }, UP = DT * .9;
+// Великан растёт, пока вокруг есть место. В узком проходе он меньше, иначе борта трясли бы его туда-сюда
+export function grow(b, C, big, d) { if (!big || b.z > .1) return b.r + Math.max(-d, Math.min(d, (big ? .5 : BR) - b.r)); if (b.r > BR && !clear(C, b.x, b.y, b.r - .03)) return Math.max(BR, b.r - d); return b.r < .5 && clear(C, b.x, b.y, b.r - .012) ? Math.min(.5, b.r + d) : b.r; }
+export function drive(b, C, t, ef, ev = none) {
+  b.cube = ef.cube > t; b.alt = ef.shift > t; b.magnet = ef.magnet > t;
+  if (ef.freeze > t && b.z <= 0) { b.vx = b.vy = 0; return; } b.r = grow(b, C, ef.giant > t, UP); // во льду не растёт: иначе врос бы в борт
+  cur = b; step(b, C, t, ev, own);
+}
 export function step(b, C, t, ev = none, rnd = Math.random) {
   if (b.sunk) return;
   const dt = DT, ground = b.z <= 0 && b.vz <= 0;
@@ -189,17 +215,17 @@ export function step(b, C, t, ev = none, rnd = Math.random) {
   } else { b.vz -= G * dt; b.z += b.vz * dt; if (b.z <= 0) { b.z = 0; if (b.vz < -1.6) { ev('land', -b.vz); b.vz *= -.32; b.z = .001; } else b.vz = 0; } }
   let s = speed(b); if (s > 15) { b.vx *= 15 / s; b.vy *= 15 / s; }
   b.x += b.vx * dt; b.y += b.vy * dt;
-  if (b.z < WALL_H) walls(b, C, ev, rnd);
+  let on = false; if (b.z < WALL_H) on = walls(b, C, ev, rnd); else if (!C.isl) air(b, C, ev, rnd);
   if (b.z < .7) {
     let moved = false;
-    for (let i = 0; i < C.bumps.length; i++) { const o = C.bumps[i], r = (o.r || .42) + b.r, dx = b.x - o.x, dy = b.y - o.y, d = Math.hypot(dx, dy); if (d < r && d > 1e-6) { b.x = o.x + dx / d * r; b.y = o.y + dy / d * r; hit(b, dx / d, dy / d, 0, 0, .9, 5); if (b.mcd <= 0) { b.mcd = .06; ev('bump', 5, o); } moved = true; } }
-    if (C.movers.length && movers(b, C, t, ev)) { if (b.z < WALL_H) { walls(b, C, ev, rnd); squeeze(b, C, t); } } else if (moved && b.z < WALL_H) walls(b, C, ev, rnd);
+    for (let i = 0; i < C.bumps.length; i++) { const o = C.bumps[i], r = (o.r || .42) + b.r, dx = b.x - o.x, dy = b.y - o.y, d = Math.hypot(dx, dy); if (d < r && d > 1e-6) { const out = Math.min(r - d, Math.max(.07, speed(b) * dt + .01)); b.x += dx / d * out; b.y += dy / d * out; hit(b, dx / d, dy / d, 0, 0, .9, 5); if (b.mcd <= 0) { b.mcd = .06; ev('bump', 5, o); } moved = true; } }
+    if (C.movers.length && movers(b, C, t, ev)) { if (b.z < WALL_H) { on = walls(b, C, ev, rnd) || on; squeeze(b, C, t); } } else if (moved && b.z < WALL_H) on = walls(b, C, ev, rnd) || on;
   }
   s = speed(b); if (s > 15) { b.vx *= 15 / s; b.vy *= 15 / s; }
   if (C.portals.length && b.z < .3) portals(b, C, ev);
   if (!isFinite(b.x + b.y + b.vx + b.vy)) { respawn(b); return; }
   b.tick = (b.tick || 0) + 1;
-  if (b.z < WALL_H && b.tick % 4 === 0 && !inPoly(C.floor, b.x, b.y)) { ev('ob', 1); respawn(b); return; }
+  if (on) b.lost = false; else if (b.z < WALL_H && (b.lost || b.tick % 4 === 0)) { b.lost = !inPoly(C.floor, b.x, b.y); if (b.lost && (C.isl || !pullIn(b, C))) { ev('ob', 1); b.lost = false; respawn(b); return; } }
   s = speed(b); b.still = b.z <= 0 && s < .12 ? b.still + dt : 0; b.roll += dt;
   if (b.still > .12) { b.lx = b.x; b.ly = b.y; b.hops = 0; } // сюда вернётся, если пнут или столкнут в воду
 }

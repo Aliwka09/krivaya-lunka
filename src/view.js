@@ -14,14 +14,14 @@ const WEAK = /Mali-(T|G31|G5\d|G68)|Adreno \(TM\) ([3-5]\d\d|6[01]\d)|PowerVR|Sw
 export class View {
   constructor(canvas, q = 'auto') {
     this.r = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); const r = this.r; r.debug.checkShaderErrors = false; r.shadowMap.enabled = true; r.shadowMap.type = T.PCFSoftShadowMap; r.toneMapping = T.ACESFilmicToneMapping;
-    this.scene = new T.Scene(); this.cam = new T.PerspectiveCamera(35, 1, .5, 220); this.scene.add(this.cam); this.environment();
+    this.scene = new T.Scene(); this.cam = new T.PerspectiveCamera(35, 1, 1, 220); this.scene.add(this.cam); this.environment();
     this.sun = new T.DirectionalLight('#fff', 3); this.sun.castShadow = true; this.sun.shadow.bias = -.0005; this.sun.shadow.normalBias = .035; this.sun.shadow.radius = 4; this.scene.add(this.sun, this.sun.target); this.hemi = new T.HemisphereLight('#fff', '#fff', 1); this.scene.add(this.hemi);
     this.skyC = document.createElement('canvas'); this.skyC.width = 4; this.skyC.height = 256; this.skyT = new T.CanvasTexture(this.skyC); this.skyT.colorSpace = T.SRGBColorSpace; this.sky = new T.Mesh(new T.PlaneGeometry(1, 1), new T.MeshBasicMaterial({ map: this.skyT, depthWrite: false })); this.sky.renderOrder = -10; this.sky.frustumCulled = false; this.cam.add(this.sky); this.sky.position.z = -200;
     this.cp = new T.Vector3(0, 12, 12); this.ct = new T.Vector3(); this.tp = this.cp.clone(); this.tt = this.ct.clone(); this.vp = new T.Vector3(); this.vt = new T.Vector3(); this.kk = 5; this.fov = 35; this.tmp = new T.Vector3(); this.nd = new T.Vector2();
     this.ft = new Float32Array(WIN); this.fn = 0; this.skip = 30; this.fc = 0; this.auto = q === 'auto'; this.stp = this.auto ? this.firstStep() : 0; this.level = this.auto ? AUTO[this.stp][0] : +q; this.resetAuto();
     this.theme('meadow'); this.apply(); this.resize();
     // Размер меняем в начале следующего кадра: холст очищается и тут же рисуется заново, без пустого кадра
-    const dirty = () => { this.dirty = true; }; addEventListener('resize', dirty); addEventListener('orientationchange', () => { dirty(); setTimeout(dirty, 300); });
+    const dirty = () => { this.dirty = true; }; addEventListener('resize', dirty); if (window.ResizeObserver) new ResizeObserver(() => { const cv = this.r.domElement; if (cv.clientWidth !== this.w || cv.clientHeight !== this.h) dirty(); }).observe(canvas); window.visualViewport?.addEventListener('resize', dirty); addEventListener('orientationchange', () => { dirty(); setTimeout(dirty, 300); });
     canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.lost = true; clearTimeout(this.lt); this.lt = setTimeout(() => { if (this.lost && !document.hidden) location.reload(); }, 5000); });
     canvas.addEventListener('webglcontextrestored', () => { clearTimeout(this.lt); this.lost = false; this.environment(); this.apply(); this.resize(); this.settle(); });
     document.addEventListener('visibilitychange', () => { this.settle(); if (!document.hidden && this.lost) { clearTimeout(this.lt); this.lt = setTimeout(() => { if (this.lost) location.reload(); }, 3000); } });
@@ -32,16 +32,17 @@ export class View {
     try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && Date.now() - s.at < 5 * 864e5 && AUTO[s.s]) return s.s; } catch { }
     try { const gl = this.r.getContext(), x = gl.getExtension('WEBGL_debug_renderer_info'); if (x && WEAK.test(gl.getParameter(x.UNMASKED_RENDERER_WEBGL))) return 2; } catch { } return 0;
   }
-  resetAuto() { this.bad = this.good = 0; this.hz = 60; this.hzn = 0; this.cap = false; this.sys = 0; this.trial = null; this.hold = 0; this.worst = -1; this.fn = 0; }
+  resetAuto() { this.bad = this.good = 0; this.hz = 60; this.hzn = 0; this.cap = false; this.sys = 0; this.trial = this.wait = null; this.hold = 0; this.worst = -1; this.fn = 0; }
   // После загрузки лунки или возврата на вкладку первые кадры не показательны
   settle(n = 45) { this.skip = n; this.fn = 0; }
   setQuality(q) { this.auto = q === 'auto'; this.stp = this.auto ? this.firstStep() : 0; this.level = this.auto ? AUTO[this.stp][0] : +q; this.resetAuto(); this.apply(); this.resize(); }
   ratio(s = this.stp) { const d = devicePixelRatio || 1; return this.auto ? Math.max(Math.min(d, .8), Math.min(d, 2) * AUTO[s][1]) : Math.min(d, Q[this.level][0]); }
-  setStep(s) { const l = this.level; this.stp = s; this.level = AUTO[s][0]; if (Q[l][1] !== Q[this.level][1] || Q[l][2] !== Q[this.level][2] || !l !== !this.level) this.apply(); this.resize(); this.settle(24); }
+  // Пока мячи катятся, чёткость не трогаем: смена размера холста посреди удара видна как рывок. calm ставит игра
+  setStep(s) { if (this.calm === false) { this.wait = s; return; } const l = this.level; this.stp = s; this.level = AUTO[s][0]; if (Q[l][1] !== Q[this.level][1] || Q[l][2] !== Q[this.level][2] || !l !== !this.level) this.apply(); this.resize(); this.settle(24); }
   remember() { try { localStorage.setItem(KEY, JSON.stringify({ s: this.stp, at: Date.now() })); } catch { } }
   // Решение принимается по медиане 60 кадров и только если плохо два окна подряд: один рывок ничего не меняет.
   adapt(dt) {
-    if (!this.auto || dt <= 0 || dt > .12) return; if (this.skip > 0) { this.skip--; return; }
+    if (!this.auto) return; if (this.wait != null) { if (this.calm !== false) { const s = this.wait; this.wait = null; this.setStep(s); } return; } if (dt <= 0 || dt > .12) return; if (this.skip > 0) { this.skip--; return; }
     this.ft[this.fn++] = dt; if (this.fn < WIN) return; this.fn = 0; this.ft.sort(); const med = this.ft[WIN >> 1], fast = this.ft[WIN >> 2];
     const hz = fast < .0096 ? 120 : fast < .0128 ? 90 : 60; if (hz > this.hz && !this.cap && ++this.hzn > 1) this.hz = hz; // частота экрана: по быстрым кадрам двух окон
     if (this.hold > 0) { this.hold--; return; } if (med < this.sys * 1.1) return; // эту частоту держит сама система, качество ни при чём
@@ -66,12 +67,15 @@ export class View {
     if (this.comp) { for (const p of this.comp.passes) p.dispose?.(); this.comp.dispose(); this.comp = this.bp = null; }
     if (bl) { const c = new EffectComposer(r, new T.WebGLRenderTarget(4, 4, { type: T.HalfFloatType, samples: 4 })); c.addPass(new RenderPass(this.scene, this.cam)); this.bp = new UnrealBloomPass(new T.Vector2(128, 128), this.th.bloom, .55, .92); c.addPass(this.bp); c.addPass(new OutputPass()); this.comp = c; }
   }
-  resize() { const w = innerWidth || 1, h = innerHeight || 1; this.dirty = false; this.w = w; this.h = h; const pr = this.ratio(); this.r.setPixelRatio(pr); this.r.setSize(w, h, false); if (this.comp) { this.comp.setPixelRatio(pr); this.comp.setSize(w, h); this.bp.setSize(w * pr / 2, h * pr / 2); } this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); }
+  // Размер берём у самого холста: в Safari с панелями innerHeight с ним не совпадает, и картинка вытягивалась
+  resize() { const cv = this.r.domElement, w = cv.clientWidth || innerWidth || 1, h = cv.clientHeight || innerHeight || 1; this.dirty = false; this.w = w; this.h = h; const pr = this.ratio(); this.r.setPixelRatio(pr); this.r.setSize(w, h, false); if (this.comp) { this.comp.setPixelRatio(pr); this.comp.setSize(w, h); this.bp.setSize(w * pr / 2, h * pr / 2); } this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); }
   theme(id) { const t = this.th = THEME[id], x = this.skyC.getContext('2d'), g = x.createLinearGradient(0, 0, 0, 256); t.sky.forEach((c, i) => g.addColorStop(i / (t.sky.length - 1), c)); x.fillStyle = g; x.fillRect(0, 0, 4, 256); this.skyT.needsUpdate = true; this.sun.color.set(t.sun[0]); this.sun.intensity = t.sun[1]; this.hemi.color.set(t.hemi[0]); this.hemi.groundColor.set(t.hemi[1]); this.hemi.intensity = t.hemi[2]; this.scene.environmentIntensity = t.env; if (this.bp) this.bp.strength = t.bloom; }
   // свет накрывает прямоугольник карты
   light(box) { const [a, b, c, d] = box, cx = (a + c) / 2, cy = (b + d) / 2, r = Math.hypot(c - a, d - b) / 2 + 3; this.sun.target.position.set(cx, 0, -cy); this.sun.position.set(cx - r * .62, r * 1.15, -cy + r * .5); const k = this.sun.shadow.camera; k.left = k.bottom = -r; k.right = k.top = r; k.near = .1; k.far = r * 3.4; k.updateProjectionMatrix(); this.sun.shadow.needsUpdate = true; this.r.shadowMap.needsUpdate = true; }
   // Шейдеры новой лунки собираются сразу при загрузке, а не посреди первых кадров
   warm() { if (this.lost) return; const r = this.r, old = r.getRenderTarget(); if (this.comp) r.setRenderTarget(this.comp.readBuffer); try { r.compile(this.scene, this.cam); } finally { r.setRenderTarget(old); } this.keep(); this.settle(); }
+  // Следующая лунка: шейдеры и картинки уходят на видеокарту заранее, пока открыта таблица
+  ahead(root) { if (this.lost) return; const r = this.r, old = r.getRenderTarget(); if (this.comp) r.setRenderTarget(this.comp.readBuffer); try { r.compile(root, this.cam, this.scene); } finally { r.setRenderTarget(old); } root.traverse(o => { for (const m of o.material ? [].concat(o.material) : []) if (m.map) r.initTexture(m.map); }); this.keep(); this.settle(); }
   // Готовые шейдеры не выбрасываются вместе со старой лункой: иначе каждая лунка начиналась бы с пересборки
   keep() { const l = this.r.info.programs; if (l) for (let i = 0; i < l.length; i++) if (!l[i].kept) { l[i].kept = true; l[i].usedTimes++; } }
   aim(p, t, snap) { this.tp.set(p[0], p[1], p[2]); this.tt.set(t[0], t[1], t[2]); if (snap) { this.cp.copy(this.tp); this.ct.copy(this.tt); this.vp.set(0, 0, 0); this.vt.set(0, 0, 0); } }

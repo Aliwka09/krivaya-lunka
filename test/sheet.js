@@ -15,4 +15,5 @@ window.sheet = (cells, cols, cw, zoom = 1) => {
   cells.forEach((c, i) => { const m = new BallModel(c.look); m.t = c.blink ?? 1; Object.assign(m.mode, c.mode); for (let k = 0; k < 40; k++) { m.update(c.lean ? .02 : .0001, c.lean ? c.lean[0] * .01 : 0, c.lean ? c.lean[1] * .01 : 0, c.lean ? 9 : 0); } if (c.blink != null) { m.t = c.blink; m.update(0, 0, 0, 0); } m.root.traverse(o => { if (o.isMesh) o.castShadow = o.castShadow; }); s.add(m.root); m.root.rotation.y = c.yaw || 0; const q = CAMS[c.v || 'shop']; cam.position.set(q[0], q[1], q[2]).multiplyScalar(1 / zoom); cam.lookAt(0, q[3], 0); const x = i % cols * cw, y = (rows - 1 - Math.floor(i / cols)) * cw; r.setViewport(x, y, cw, cw); r.setScissor(x, y, cw, cw); r.info.autoReset = false; r.info.reset(); d.castShadow = false; r.render(s, cam); info.push([c.name, r.info.render.calls - 1, r.info.render.triangles]); d.castShadow = true; r.render(s, cam); m.dispose(); });
   return info;
 };
+window.sheetM = m => { s.add(m.root); r.render(s, cam); }; window.MEM = () => r.info.memory; // проверка утечек
 window.READY = 1;

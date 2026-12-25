@@ -1,28 +1,15 @@
 // Связь с комнатой. OnlineConn: сервер. LocalConn: тот же код правил прямо в телефоне, с ботами.
-import { Room, MAXSTROKES, running } from '../shared/room.js';
+import { Room, JESTS } from '../shared/room.js';
 import { MAPS } from '../shared/maps.js';
 import * as P from '../shared/physics.js';
 import { VER } from '../shared/proto.js';
 import { CHARS, BALLS, HATS, TRAILS } from './catalog.js';
 const PLAY_PING = 2500, IDLE_PING = 5000, PONG_WAIT = 3000, WAKE_WAIT = 1500, DIAL_WAIT = 6000, GIVE_UP = 160e3;
-const CODES = { 4001: 'dup', 4003: 'full', 4004: 'none', 4005: 'idle', 4010: 'ver' };
-const compiled = new WeakMap(), course = m => { let C = compiled.get(m); if (!C) compiled.set(m, C = P.compile(m)); return C; };
-
-// Чужие мячи катятся по той же физике, что и свой: по сети идёт удар, а дальше только поправки, когда расчёт
-// разошёлся с настоящим мячом. Отправитель держит у себя такую же «тень» и знает, что сейчас видят другие.
-class Shadow {
-  constructor(v, t) { this.b = P.newBall({ s: [0, 0] }); this.set(v, t); }
-  set(v, t) { const b = this.b, [x, y, z, vx, vy] = v; if (Math.hypot(vx, vy) > Math.hypot(b.vx, b.vy) + 1 || this.t === undefined) { b.lx = x; b.ly = y; } Object.assign(b, { x, y, z, vx, vy, vz: 0, sunk: false, still: vx || vy || z ? 0 : 1 }); this.t = t; }
-  run(C, t, ef, now) {
-    const b = this.b, on = k => ef?.[k] > now; b.cube = on('cube'); b.alt = on('shift'); b.r = on('giant') ? .5 : P.BR; b.magnet = on('magnet');
-    if (t - this.t > 5) this.t = t - 5; while (this.t + P.DT <= t && !b.sunk) { this.t += P.DT; if (!on('freeze') || b.z > 0) P.step(b, C, this.t); } if (b.sunk) this.t = t;
-  }
-  get v() { const b = this.b; return [b.x, b.y, b.z, b.vx, b.vy]; }
-}
+const CODES = { 4001: 'dup', 4003: 'full', 4004: 'none', 4005: 'idle', 4010: 'ver', 4011: 'auth' };
 
 export class OnlineConn {
   constructor(code, hello, on) {
-    Object.assign(this, { code, hello, on, online: true, me: null, off: 0, want: 0, sync: false, rtt: 0, sam: [], seq: 0, tries: 0, up: true, downAt: performance.now(), S: null, last: {}, others: new Map(), ef: {}, mine: null });
+    Object.assign(this, { code, hello, on, online: true, me: null, off: 0, want: 0, sync: false, rtt: 0, sam: [], seq: 0, tries: 0, up: true, downAt: performance.now(), S: null, last: {} });
     this.tab = Math.random().toString(36).slice(2, 12); this.slewAt = this.loopAt = performance.now();
     this.vis = () => { if (!document.hidden) this.wake(); }; this.net = () => this.wake();
     document.addEventListener('visibilitychange', this.vis); addEventListener('pageshow', this.net); addEventListener('online', this.net); navigator.connection?.addEventListener?.('change', this.net);
@@ -73,44 +60,24 @@ export class OnlineConn {
     if (m.t === 'err') return this.fail(m.e);
     if (m.t === 'you') { this.me = m.id; return; }
     if (m.t === 'state') {
-      if (!this.sync) this.off = this.want = m.now - Date.now(); const key = m.match + ':' + m.i, fresh = !this.ready; if (key !== this.key || m.phase !== 'play') { this.others.clear(); this.mine = null; } if (key !== this.key) { this.ef = {}; this.key = key; for (const p of m.players) this.ef[p.id] = Object.fromEntries(running(p.im, m.now)); } this.S = m;
-      this.ready = true; this.tries = 0; if (!this.up) { this.up = true; this.on({ t: 'link', up: true }); } if (fresh) { this.mine = null; this.resend(m); }
-      // Пока нас не было, чужие мячи могли откатиться и лечь: лежащий мяч сам о себе уже не напомнит
-      if (fresh && m.phase === 'play') { this.on(m); for (const p of m.players) if (p.v && p.on && !p.done && p.id !== this.me && !this.dead) { const q = { t: 'p', id: p.id, v: p.v }; this.took(q); this.on(q); } return; }
-    } else if (m.t === 'p') { this.took(m); }
-    else if (m.t === 'in') this.others.delete(m.id);
-    else if (m.t === 'prank') for (const id of m.to) (this.ef[id] ||= {})[m.kind] = m.until;
+      if (!this.sync) this.off = this.want = m.now - Date.now(); const key = m.match + ':' + m.i, fresh = !this.ready; if (key !== this.key) { this.key = key; this.last = {}; } this.S = m;
+      this.ready = true; this.tries = 0; if (!this.up) { this.up = true; this.on({ t: 'link', up: true }); } this.on(m); if (fresh && !this.dead) this.resend(m); return;
+    }
     this.on(m);
   }
-  took(m) { const s = this.others.get(m.id), t = this.time(); if (s) s.set(m.v, t); else this.others.set(m.id, new Shadow(m.v, t)); }
-  time() { return (this.now() - (this.S?.t0 || 0)) / 1000; }
-  get C() { const m = this.S && MAPS[this.S.list[this.S.i]]; return m && course(m); }
-  // Каждый кадр: катим чужие мячи между сообщениями
-  update() {
-    if (this.dead || this.S?.phase !== 'play' || !this.others.size) return; const C = this.C, t = this.time(), n = this.now();
-    for (const [id, s] of this.others) { const b = s.b; if (b.sunk || (P.isStill(b) && !b.vx && !b.vy && b.still > 1.2)) { s.t = t; continue; } s.run(C, t, this.ef[id], n); this.on({ t: 'p', id, v: s.v }); if (this.dead) return; }
-  }
+  update() { }
   // ---------- отправка
   send(m) {
-    if (this.dead) return; if (m.t === 'p') { this.move(m.v); return; }
-    if (this.key && ['st', 'in', 'box', 'use', 'bump', 'next'].includes(m.t)) m = { ...m, h: this.key };
-    if (m.t === 'st' || m.t === 'in') this.last[m.t] = m; // ждут подтверждения на случай обрыва
+    if (this.dead) return; if (this.key && ['p', 'st', 'in', 'box', 'use', 'bump', 'next'].includes(m.t)) m = { ...m, h: this.key };
+    if (m.t === 'p' || m.t === 'st' || m.t === 'in' || m.t === 'next') this.last[m.t] = m; // ждут подтверждения на случай обрыва
     if (this.ready) { this.raw(m); if ((m.t === 'st' || m.t === 'in') && !this.pingAt) this.ping(); } // ответ на пинг заодно подтверждает удар
   }
   // После возвращения: сервер прислал, что он знает; чего не хватает, досылаем. Повтор безопасен
   resend(S) {
-    const me = S.players.find(p => p.id === this.me), { st, in: hit } = this.last; if (!me) return;
+    const me = S.players.find(p => p.id === this.me), { p, st, in: hit } = this.last; if (!me) return; if (p?.h === this.key && !me.done) this.raw(p);
     if (st?.h === this.key && !me.done && (st.n > me.n || st.last)) this.raw(st);
+    if (this.last.next?.h === this.key && S.phase === 'res' && !me.ready) this.raw(this.last.next);
     if (hit?.h === this.key && (!me.done || S.phase === 'res')) this.raw(hit);
-  }
-  move(v) {
-    if (!this.ready || this.S.phase !== 'play') return; const n = performance.now(), t = this.time(), s = this.mine, rest = !v[3] && !v[4] && v[2] <= 0;
-    let go = !s; if (s) {
-      s.run(this.C, t, this.ef[this.me], this.now()); const b = s.b, e = Math.hypot(b.x - v[0], b.y - v[1]), sp = Math.hypot(v[3], v[4]);
-      if (rest) go = !s.rest || e > .01; else go = s.rest || b.sunk || v[2] > .02 || e > .07 + Math.max(sp, P.speed(b)) * P.DT * 1.5 || n - s.at > 1000;
-    }
-    if (!go) return; v = v.map(x => Math.round(x * 1000) / 1000); if (!this.raw({ t: 'p', v, h: this.key })) return;
-    if (s) s.set(v, t); else this.mine = new Shadow(v, t); this.mine.rest = rest; this.mine.at = n;
   }
   // ---------- конец
   shut(bye) {
@@ -124,36 +91,52 @@ const NAMES = ['Тимоха', 'Лаки', 'Бублик', 'Санёк', 'Мир
 export class LocalConn {
   // skill: 0 лёгкий, 1 средний, 2 сильный
   constructor(hello, on, { bots = 1, skill = 1 } = {}) {
-    this.on = on; this.me = 'me'; this.online = false; this.skill = skill; this.q = []; this.bots = []; this.room = new Room({ send: (id, m) => { if (id === 'me') this.q.push(JSON.parse(JSON.stringify(m))); } }); this.room.seen = seen; this.room.join('me', hello());
+    this.hold = 0; this.stop = false; this.on = on; this.me = 'me'; this.online = false; this.skill = skill; this.q = []; this.bots = []; this.room = new Room({ now: () => this.now(), send: (id, m) => { if (id === 'me') this.q.push(JSON.parse(JSON.stringify(m))); } }); this.room.seen = seen; this.room.join('me', hello());
     const names = [...NAMES].sort(() => Math.random() - .5), cs = [...CHARS].sort(() => Math.random() - .5); for (let i = 0; i < bots; i++) { const id = 'bot' + i; this.room.join(id, { name: names[i], look: { c: cs[i].id, b: Math.random() < .6 ? 'own' : pick(BALLS).id, h: pick(HATS).id, t: pick(TRAILS).id } }, true); this.bots.push({ id, i }); }
-    this.room.botPrank = (id, k, until) => { const b = this.bots.find(b => b.id === id); if (!b.ball) return; b.ef[k] = until; if (k === 'kick') { const a = Math.random() * 6.28; b.ball.vx += Math.cos(a) * 7; b.ball.vy += Math.sin(a) * 7; b.ball.still = 0; } if (k === 'freeze' && b.ball.z <= 0) b.ball.vx = b.ball.vy = 0; };
+    this.room.botPrank = (id, k, until, a = 0) => { const b = this.bots.find(b => b.id === id); if (!b.ball) return; b.ef[k] = until; if (k === 'kick') { const a = Math.random() * 6.28; b.ball.vx += Math.cos(a) * 7; b.ball.vy += Math.sin(a) * 7; b.ball.still = 0; } if (k === 'gust') { b.ball.vx += Math.cos(a) * 2.2; b.ball.vy += Math.sin(a) * 2.2; b.ball.still = 0; } if (k === 'tomato') b.wait = Math.max(b.wait, until - 1000); if (k === 'freeze' && b.ball.z <= 0) b.ball.vx = b.ball.vy = 0; };
     this.room.botBump = (id, m) => { const b = this.bots.find(b => b.id === id); if (b.ball && !(b.ef.freeze > this.now())) { b.ball.vx += m.vx; b.ball.vy += m.vy; b.ball.still = 0; } };
   }
-  now() { return Date.now(); }
+  // Свои часы матча: на паузе и пока телефон свёрнут они стоят
+  now() { return Math.floor(Date.now() - this.hold); }
+  // Настоящий мяч бота: игра рисует его прямо отсюда
+  bot3d(id) { const b = this.bots.find(b => b.id === id); return b?.ball ? b : null; }
   send(m) { this.room.msg('me', m); seen = this.room.seen; }
   close() { this.dead = true; }
   update(dt) {
-    if (this.dead) return; const R = this.room, n = this.now(), gap = n - (this.at || n); this.at = n;
-    // Звонок или другая вкладка: матч с ботами ждёт, лунка не сгорает
-    if (gap > 2000) { if (R.end) R.end += gap; if (R.closeAt) R.closeAt += gap; R.sync(); } R.tick();
+    if (this.dead) return; const R = this.room, w = Date.now(), gap = w - (this.at || w); this.at = w;
+    // Пауза, звонок или другая вкладка: матч с ботами ждёт, лунка не сгорает
+    if (this.stop) { this.hold += gap; return; } if (gap > 400) this.hold += gap - 30; const n = this.now(); R.tick();
     if (R.phase === 'play') {
-      if (this.key !== R.match + R.i) { this.key = R.match + R.i; const m = R.map; this.C = P.compile(m); this.F = [P.distField(this.C, false), P.distField(this.C, true)]; for (const b of this.bots) Object.assign(b, { ball: P.newBall(m, R.players.find(p => p.id === b.id)?.slot), n: 0, wait: R.t0 + 700 + Math.random() * 1500, plan: null, ef: {}, st: 0, pt: 0, use: n + 9000 + Math.random() * 6000 }); }
-      const t = (n - R.t0) / 1000; if (t > 0) for (const b of this.bots) this.bot(b, t, dt, n);
+      if (this.key !== R.match + R.i) { this.key = R.match + R.i; const m = R.map; this.C = P.compile(m); this.F = [P.distField(this.C, false), P.distField(this.C, true)]; for (const b of this.bots) Object.assign(b, { ball: P.newBall(m, R.players.find(p => p.id === b.id)?.slot), n: 0, wait: R.t0 + 700 + Math.random() * 1500, plan: null, ef: {}, st: 0, pt: 0, use: R.t0 + (R.set.g === 'chaos' ? 3000 : 5000) + Math.random() * 6000, fun: 0 }); }
+      const t = this.clk?.(dt, this.key) ?? (n - R.t0) / 1000; if (t > 0) // часы лунки общие с игрой: боты и препятствия идут вместе
+        for (const b of this.bots) this.bot(b, t, dt, n);
     }
     const q = this.q; this.q = []; for (const m of q) this.on(m);
   }
+  // Боты сталкиваются и между собой, как с игроком. У старта мячи друг другу не мешают
+  knock(b, ice) {
+    const A = b.ball, s = this.C.m.s; if (A.z > .4 || Math.hypot(A.x - s[0], A.y - s[1]) < 1) return;
+    for (const c of this.bots) { const B = c.ball; if (c === b || !B || B.sunk || B.z > .4) continue; const dx = B.x - A.x, dy = B.y - A.y, r = A.r + B.r, d = Math.hypot(dx, dy); if (d >= r || d < 1e-4 || Math.hypot(B.x - s[0], B.y - s[1]) < 1) continue;
+      const nx = dx / d, ny = dy / d, vn = (A.vx - B.vx) * nx + (A.vy - B.vy) * ny; if (!ice) { const o = Math.min(.03, r - d); A.x -= nx * o; A.y -= ny * o; } if (vn < .15) continue;
+      const m1 = ice ? 0 : (P.BR / A.r) ** 2, m2 = c.ef.freeze > this.now() ? 0 : (P.BR / B.r) ** 2; if (!(m1 + m2)) continue; const j = 1.84 * vn / (m1 + m2); A.vx -= nx * j * m1; A.vy -= ny * j * m1; B.vx += nx * j * m2; B.vy += ny * j * m2; A.still = B.still = 0; }
+  }
+  // Бот закончил лунку: изредка шалит, как живой зритель
+  fun(b, p, n) {
+    if (!b.fun) { b.fun = n + 3000 + Math.random() * 9000; b.mood = Math.random() < .6; return; } if (n < b.fun) return; b.fun = n + 9000 + Math.random() * 9000;
+    const l = this.room.players.filter(q => q !== p && q.on && !q.done); if (!l.length) return; const to = pick(l).id; if (b.mood && !p.jest) this.room.msg(b.id, { t: 'use', jest: pick(JESTS), to }); else if (p.held.length && Math.random() < .5) this.room.msg(b.id, { t: 'use', slot: 0, to });
+  }
   bot(b, t, dt, n) {
-    const p = this.room.players.find(p => p.id === b.id), B = b.ball; if (!p || p.done || !B) return; const has = k => b.ef[k] > n; B.cube = has('cube'); B.alt = has('shift'); B.r = has('giant') ? .5 : P.BR; B.magnet = has('magnet');
-    b.st = Math.max(b.st, t - .25); while (b.st + P.DT <= t && !B.sunk) { b.st += P.DT; P.step(B, this.C, b.st, e => { if (e === 'splash') { b.n++; this.room.msg(b.id, { t: 'st', n: b.n }); b.wait = n + 900; } }); }
+    const p = this.room.players.find(p => p.id === b.id), B = b.ball; if (!p || !B) return; if (p.done) return this.fun(b, p, n); const has = k => b.ef[k] > n; const ec = {}; for (const k in b.ef) ec[k] = b.ef[k] ? (b.ef[k] - this.room.t0) / 1000 : 0; // подлянки действуют на бота так же, как на человека
+    b.at = t; if (t - b.st > 1) b.st = t - .1; while (b.st + P.DT <= t && !B.sunk) { b.st += P.DT; b.px = B.x; b.py = B.y; b.pz = B.z; P.drive(B, this.C, b.st, ec, e => { if (e === 'splash' || e === 'ob') b.cut = { t: 0, x: B.x, y: B.y, z: B.z, vx: B.vx, vy: B.vy, vz: B.vz, fall: e === 'ob' }; if (e === 'splash') { b.n++; this.room.msg(b.id, { t: 'st', n: b.n }); b.wait = n + 900; } }); if (B.sunk) break; this.knock(b, ec.freeze > b.st); if (Math.abs(B.x - b.px) + Math.abs(B.y - b.py) > .5) { b.px = B.x; b.py = B.y; } }
     this.C.m.q.forEach((q, i) => { if (B.z < 1 && Math.hypot(B.x - q[0], B.y - q[1]) < B.r + .32 && n >= this.room.boxes[i]) this.room.msg(b.id, { t: 'box', i }); });
-    if (n - b.pt > 70) { b.pt = n; this.room.msg(b.id, { t: 'p', v: [B.x, B.y, B.z, B.vx, B.vy] }); }
     if (B.sunk) { this.room.msg(b.id, { t: 'in', n: Math.max(1, b.n) }); return; }
-    if (n > b.use && p.held.length) { b.use = n + 7000 + Math.random() * 9000; const tg = this.room.players.filter(q => q.id !== b.id && q.on && !q.done); if (tg.length) this.room.msg(b.id, { t: 'use', slot: 0, to: pick(tg).id }); }
+    if (n > b.use && p.held.length) { b.use = n + (this.room.set.g === 'chaos' ? 3500 : 7000) + Math.random() * 9000; const tg = this.room.players.filter(q => q.id !== b.id && q.on && !q.done); if (tg.length) this.room.msg(b.id, { t: 'use', slot: 0, to: pick(tg).id }); }
     if (!P.isStill(B) || has('freeze')) { b.plan = b.shot = null; if (b.wait < n + 500) b.wait = n + 500 + Math.random() * 900; return; }
-    if (b.n >= MAXSTROKES) { this.room.msg(b.id, { t: 'st', n: MAXSTROKES, last: 1 }); return; }
+    if (b.n >= this.room.max) { this.room.msg(b.id, { t: 'st', n: this.room.max, last: 1 }); return; }
     if (!b.plan) b.plan = P.planShot(B, this.C, this.F[B.alt ? 1 : 0], t + .3, [16, 34, 64][this.skill]);
-    if (!b.shot) for (let k = 0; k < 2; k++) { const r = b.plan.next(); if (r.done) { b.shot = r.value; break; } }
-    if (b.shot && n > b.wait) { const e = [.2, .085, .03][this.skill], s = b.shot; b.shot = null; b.plan = null; b.n++; P.shoot(B, s.ang + (Math.random() - .5) * e + (has('reverse') && Math.random() < .5 ? Math.PI : 0), s.pow * (1 + (Math.random() - .5) * e * 1.6)); this.room.msg(b.id, { t: 'st', n: b.n }); b.wait = n + 900 + Math.random() * 1600; if (has('reverse')) b.ef.reverse = 0; }
+    const a0 = performance.now(); if (!b.shot) for (let k = 0; k < 2 && (!k || performance.now() - a0 < 1); k++) { // на слабом телефоне бот думает дольше, но кадр не ждёт
+      const r = b.plan.next(); if (r.done) { b.shot = r.value; break; } }
+    if (b.shot && n > b.wait) { const e = [.2, .085, .03][this.skill], s = b.shot; b.shot = null; b.plan = null; b.n++; P.shoot(B, s.ang + (Math.random() - .5) * e + (has('reverse') && Math.random() < .5 ? Math.PI : 0), s.pow * (1 + (Math.random() - .5) * e * 1.6)); this.room.msg(b.id, { t: 'st', n: b.n }); b.wait = n + 900 + Math.random() * 1600; if (has('reverse')) b.ef.reverse = 0; if (has('luck')) { b.ef.luck = 0; b.ef.magnet = n + 5000; } }
   }
 }
 export async function newRoom() { const r = await fetch('/api/new', { method: 'POST' }); if (!r.ok) throw 0; return (await r.json()).code; }

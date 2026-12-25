@@ -70,7 +70,7 @@ function round(m, C, F, alt, slot, err, evs) {
   if (!b.sunk) err.push('не прошёл alt=' + alt); return n;
 }
 
-let bad = 0; const names = new Set(), list = MAPS.filter(m => only == null || String(m.id) === only || m.world === only), sum = [];
+let bad = 0; const names = new Set(), list = MAPS.filter(m => only == null || String(m.id) === only || m.world === only || (only.endsWith('-') && m.id >= +only.slice(0, -1))), sum = [];
 for (const m of list) {
   const err = [], C = P.compile(m), evs = {}; geometry(m, C, err); const op = gates(m, C, err), long = chaos(m, C, err, fast ? 60 : 200), A = ace(m, C, fast ? 400 : 1200), res = [];
   for (const alt of [false, true]) { const F = P.distField(C, alt); if (F.at(...m.s) > 1e6) { err.push('нет пути alt=' + alt); continue; } traps(m, C, F, alt ? 'лунки2' : 'лунки', err); let s2 = 0, k2 = Math.max(4, RUNS / 4); for (let g = 0; g < (alt ? k2 : RUNS); g++) { const n = round(m, C, F, alt, g % 4, err, evs); if (alt) s2 += n; else res.push(n); } if (alt && s2 / k2 > 8) err.push('лунка2 слишком трудная ' + (s2 / k2).toFixed(1)); }
@@ -84,7 +84,7 @@ for (const m of list) {
   console.log(String(m.id).padStart(2), m.world.padEnd(6), m.n.padEnd(18), `зл${m.hard || 0} par ${m.par}(${want}) бот ${av.toFixed(2)} c1 ${Math.round(one * 100)}% хитрый ${Math.round(A.best * 100)}% ${lead} линий ${(A.lines * 100).toFixed(1)}% макс ${Math.max(...res)} окно ${Math.round(op * 100)}% катится ${long.toFixed(0)}с вода ${evs.splash || 0}`, err.length ? '!! ' + [...new Set(err)].slice(0, 9).join('; ') : 'ok');
 }
 if (only == null) {
-  if (MAPS.length !== 48) { bad++; console.log('!! карт', MAPS.length); }
-  for (const w of WORLDS) { const l = MAPS.filter(m => m.world === w.id), k = [0, 1, 2].map(h => l.filter(m => (m.hard || 0) === h).length); if (k.join() !== '2,4,2') { bad++; console.log('!!', w.n, 'сложность', k.join()); } const a = [0, 1, 2].map(h => sum.filter(s => s.m.world === w.id && (s.m.hard || 0) === h).reduce((x, s, _, q) => x + s.av / q.length, 0)); console.log(w.n.padEnd(9), 'среднее бота: простые', a[0].toFixed(1), 'средние', a[1].toFixed(1), 'злые', a[2].toFixed(1)); }
+  if (MAPS.length !== 72) { bad++; console.log('!! карт', MAPS.length); }
+  for (const w of WORLDS) { const l = MAPS.filter(m => m.world === w.id), k = [0, 1, 2].map(h => l.filter(m => (m.hard || 0) === h).length); if (k.join() !== (['desert', 'city'].includes(w.id) ? '2,2,2' : '2,5,3')) { bad++; console.log('!!', w.n, 'сложность', k.join()); } const a = [0, 1, 2].map(h => sum.filter(s => s.m.world === w.id && (s.m.hard || 0) === h).reduce((x, s, _, q) => x + s.av / q.length, 0)); console.log(w.n.padEnd(9), 'среднее бота: простые', a[0].toFixed(1), 'средние', a[1].toFixed(1), 'злые', a[2].toFixed(1)); }
 }
 console.log(bad ? 'ПРОБЛЕМ: ' + bad : 'ВСЕ КАРТЫ ОК'); process.exitCode = bad ? 1 : 0;

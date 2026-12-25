@@ -5,3 +5,5 @@
   Cache-Control: no-cache, no-store, must-revalidate
 /fonts/*
   Cache-Control: public, max-age=2592000
+/emo/*
+  Cache-Control: public, max-age=604800

@@ -1,0 +1,6 @@
+// Помощник для сетевых тестов: пачка готовых аккаунтов. Сервер запускать с --var TEST:1, иначе сработает лимит регистраций.
+export const newKey = () => [...crypto.getRandomValues(new Uint8Array(32))].map(x => x.toString(16).padStart(2, '0')).join('');
+export const PROF = (o = {}) => ({ v: 2, coins: 50, own: { c: ['smile'], b: ['own', 'blue'], h: ['none', 'party'], t: ['none'] }, look: { c: 'smile', b: 'own', h: 'party', t: 'none' }, st: { games: 0, wins: 0, aces: 0 }, ...o });
+export const nick = (p = 'т') => p + Math.random().toString(36).slice(2, 11);
+export const call = async (base, what, { method = 'POST', key, body, headers = {} } = {}) => { const r = await fetch(base + '/api/acc/' + what, { method, headers: { ...(key ? { authorization: 'Bearer ' + key } : {}), ...headers }, body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body) }); return { s: r.status, cookie: r.headers.get('set-cookie'), ...await r.json() }; };
+export async function account(base, o = {}) { const b = { nick: nick(), pin: '1234', key: newKey(), prof: PROF(), ...o }, r = await call(base, 'new', { body: b }); if (r.s !== 200) throw new Error('аккаунт: ' + JSON.stringify(r)); return { ...r, pin: b.pin }; }

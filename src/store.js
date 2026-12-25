@@ -1,13 +1,13 @@
-// Профиль игрока: лежит на устройстве, по желанию копируется на сервер по коду сохранения.
+// Профиль игрока: лежит на устройстве, с аккаунтом его держит в порядке src/account.js.
 import { DEF, TABS } from './catalog.js';
 const KEY = 'lunka1', rid = n => { const a = crypto.getRandomValues(new Uint8Array(n)); return [...a].map(x => 'abcdefghijkmnpqrstuvwxyz23456789'[x % 32]).join(''); };
 const START = 50, CAP = 9999999;
-const fresh = () => ({ v: 2, id: rid(20), name: '', coins: START, own: { c: ['smile'], b: ['own', 'blue'], h: ['none', 'party'], t: ['none'] }, look: { ...DEF }, st: { games: 0, wins: 0, aces: 0 }, gift: '', giftN: 0, day: { d: '', deal: [], task: [] }, set: { snd: 1, mus: 1, vib: 1, q: 'auto' }, code: '', tut: 0, paid: [] });
+const fresh = () => ({ v: 2, id: rid(20), name: '', coins: START, own: { c: ['smile'], b: ['own', 'blue'], h: ['none', 'party'], t: ['none'] }, look: { ...DEF }, st: { games: 0, wins: 0, aces: 0 }, gift: '', giftN: 0, day: { d: '', deal: [], task: [] }, set: { snd: 1, mus: 1, vib: 1, q: 'auto' }, tut: 0, paid: [] });
 const obj = o => o && typeof o === 'object' && !Array.isArray(o) ? o : {}, int = (v, hi = CAP) => { v = Math.floor(+v); return v > 0 ? Math.min(hi, v) : 0; }, str = (v, n) => typeof v === 'string' ? v.slice(0, n) : '';
 const item = (k, id) => TABS.find(t => t.k === k)?.items.find(i => i.id === id);
 // Любой мусор из памяти телефона превращается в рабочий профиль, лишние поля не мешают
 function fix(o) {
-  o = obj(o); const f = fresh(), p = { ...f, ...o }; p.v = 2; p.id = typeof o.id === 'string' && /^[a-z0-9]{8,32}$/.test(o.id) ? o.id : f.id; p.name = str(o.name, 12); p.code = /^[A-Z0-9]{12}$/.test(o.code) ? o.code : ''; p.coins = 'coins' in o ? int(o.coins) : START; p.tut = int(o.tut, 99); p.gift = str(o.gift, 12); p.giftN = int(o.giftN, 7);
+  o = obj(o); const f = fresh(), p = { ...f, ...o }; p.v = 2; p.id = typeof o.id === 'string' && /^[a-z0-9]{8,32}$/.test(o.id) ? o.id : f.id; p.name = str(o.name, 12); delete p.code; p.coins = 'coins' in o ? int(o.coins) : START; p.tut = int(o.tut, 99); p.gift = str(o.gift, 12); p.giftN = int(o.giftN, 7);
   p.set = { ...f.set }; for (const k of ['snd', 'mus', 'vib']) if (k in obj(o.set)) p.set[k] = o.set[k] ? 1 : 0; if (['auto', '1', '3'].includes(String(obj(o.set).q))) p.set.q = String(o.set.q);
   p.st = {}; for (const k in f.st) p.st[k] = int(obj(o.st)[k]); p.paid = Array.isArray(o.paid) ? o.paid.filter(x => typeof x === 'string').slice(-20) : [];
   p.own = {}; p.look = {}; for (const t of TABS) { const a = obj(o.own)[t.k]; p.own[t.k] = [...new Set([...f.own[t.k], ...(Array.isArray(a) ? a : [])])].filter(i => item(t.k, i)); const l = obj(o.look)[t.k]; p.look[t.k] = p.own[t.k].includes(l) ? l : f.look[t.k]; }
@@ -34,12 +34,19 @@ let mem = null;
 export const store = {
   load() { let o = null; try { o = JSON.parse(localStorage.getItem(KEY)); } catch { } mem = fix(o); this.today(); this.save(1); return mem; },
   get p() { return mem || this.load(); },
-  save(quiet) { try { localStorage.setItem(KEY, JSON.stringify(mem)); } catch { } if (!quiet && mem.code) { clearTimeout(this.tm); this.tm = setTimeout(() => { this.tm = 0; this.push().catch(() => { }); }, 1500); } },
-  // Игру закрывают сразу после покупки: отправляем, не дожидаясь таймера
-  flush() { if (!this.tm) return; clearTimeout(this.tm); this.tm = 0; if (mem.code) this.push().catch(() => { }); },
-  async push() { const { id, ...rest } = mem; const r = await fetch('/api/save/' + mem.code, { method: 'PUT', keepalive: true, body: JSON.stringify(rest) }); if (!r.ok) throw 0; },
-  async makeCode() { if (!mem.code) { const c = [...crypto.getRandomValues(new Uint8Array(12))].map(x => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[x % 32]).join(''); mem.code = c; try { await this.push(); } catch (e) { mem.code = ''; throw e; } this.save(1); } return mem.code; },
-  async pull(code) { const r = await fetch('/api/save/' + code); if (!r.ok) throw r.status; const o = await r.json(); mem = fix({ ...o, id: mem.id, code, set: mem.set }); clearTimeout(this.tm); this.tm = 0; this.today(); this.save(1); return mem; },
+  save(quiet) { try { localStorage.setItem(KEY, JSON.stringify(mem)); } catch { } if (!quiet) this.onSave?.(); },
+  // То, что принадлежит аккаунту. Ключ устройства, ник и настройки звука сюда не входят
+  snap(o = this.p) { const { v, coins, own, look, st, gift, giftN, tut, paid, day } = o; return JSON.parse(JSON.stringify({ v, coins, own, look, st, gift, giftN, tut, paid, day })); },
+  blank: () => store.snap(fresh()),
+  // Подменяет профиль на месте: на него ссылаются экраны
+  put(o) { Object.assign(this.p, fix({ ...o, id: mem.id, name: mem.name, set: mem.set })); this.today(); this.save(1); },
+  // Складывает изменения с двух устройств: base это то, что телефон видел на сервере в последний раз
+  merge(srv, loc, base) {
+    const o = { ...srv, coins: int(srv.coins + loc.coins - base.coins), st: {}, own: {}, look: {}, tut: Math.max(srv.tut, loc.tut), paid: [...new Set([...srv.paid, ...loc.paid])].slice(-20) }, ne = (a, b) => JSON.stringify(a) !== JSON.stringify(b);
+    for (const k in loc.st) o.st[k] = int(srv.st[k] + loc.st[k] - base.st[k]); for (const t of TABS) { o.own[t.k] = [...new Set([...srv.own[t.k] || [], ...loc.own[t.k] || []])]; o.look[t.k] = loc.look[t.k] !== base.look[t.k] ? loc.look[t.k] : srv.look[t.k]; }
+    if (loc.gift !== base.gift) { o.gift = loc.gift; o.giftN = loc.giftN; }
+    if (loc.day.d === srv.day.d) o.day = { ...srv.day, task: srv.day.task.map(t => { const q = loc.day.task.find(x => x.id === t.id); return q ? { id: t.id, n: Math.max(t.n, q.n), got: t.got || q.got } : t; }) }; else if (ne(loc.day, base.day)) o.day = loc.day; return o;
+  },
   day: () => dayKey(),
   // новый день: новая витрина и новые задания
   today() { const p = this.p, d = dayKey(); if (p.day.d !== d || p.day.task.length !== 3) { p.day = { d, deal: dealsFor(d, p.own), task: tasksFor(d) }; this.save(1); } return p.day; },
@@ -66,4 +73,3 @@ export const store = {
 };
 // Вторая вкладка (зашёл по ссылке друга) меняет тот же профиль: подхватываем, чтобы не затереть её монеты
 addEventListener('storage', e => { if (e.key === KEY && e.newValue && mem) try { Object.assign(mem, fix(JSON.parse(e.newValue))); } catch { } });
-document.addEventListener('visibilitychange', () => { if (document.hidden) store.flush(); }); addEventListener('pagehide', () => store.flush());

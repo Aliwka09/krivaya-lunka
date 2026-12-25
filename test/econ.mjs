@@ -1,6 +1,6 @@
 // Экономика магазина: защита профиля и симуляция покупок. node test/econ.mjs
 import assert from 'node:assert';
-const mem = {}; globalThis.localStorage = { getItem: k => mem[k] ?? null, setItem: (k, v) => { mem[k] = v; } };
+globalThis.addEventListener ??= () => { }; globalThis.document ??= { addEventListener() { } }; const mem = {}; globalThis.localStorage = { getItem: k => mem[k] ?? null, setItem: (k, v) => { mem[k] = v; } };
 const RD = Date; let now = RD.UTC(2026, 11, 24, 6); globalThis.Date = class extends RD { constructor(...a) { a.length ? super(...a) : super(now); } static now() { return now; } };
 const { store, dealsFor, tasksFor, TASKS } = await import('../src/store.js'), { TABS, find } = await import('../src/catalog.js');
 // мусор в памяти
