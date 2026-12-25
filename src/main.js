@@ -14,7 +14,9 @@ import { esc } from './ui.js';
 import { SLOT } from './catalog.js';
 import { initShop } from './shop.js';
 import { unlock, sfx, setAudio, setWorld } from './audio.js';
-const P = store.load(), ui = new UI(), view = new View($('#gl'), new URLSearchParams(location.search).get('q') ?? P.set.q), game = new Game(view, ui); setAudio(P.set);
+// Без 3D игры нет: говорим об этом, а не крутим заставку вечно
+function start3d() { try { return new View($('#gl'), new URLSearchParams(location.search).get('q') ?? P.set.q); } catch (e) { const i = $('#boot i'), t = document.createElement('p'); t.className = 'no3d'; t.textContent = 'Браузер не включил 3D. Закрой лишние вкладки и открой игру снова. Не помогло? Попробуй другой браузер.'; i?.replaceWith(t); throw e; } }
+const P = store.load(), ui = new UI(), view = start3d(), game = new Game(view, ui); setAudio(P.set);
 let conn = null, S = null, solo = { n: 1, k: 1, h: 6, w: 'mix', g: 'classic' }, scr = 'home';
 
 // ---------- сцена меню: лужайка с героями, мельница на своём островке вдали, чтобы не спорить с логотипом
