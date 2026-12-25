@@ -38,7 +38,7 @@ export function bake(root) {
 }
 export function dispose(root) { root.traverse(o => { if (o.geometry && !o.userData.shared) o.geometry.dispose(); if (o.material && !o.userData.shared) for (const m of [].concat(o.material)) { if (m.map && !m.map.userData?.keep) m.map.dispose(); m.dispose(); } }); root.removeFromParent(); }
 // Частицы: следы, брызги, конфетти. Рисуются только живые, память в кадре не выделяется.
-const RGB = new Map(), rgb = c => { let q = RGB.get(c); if (!q) { const k = new T.Color(c); RGB.set(c, q = [k.r, k.g, k.b]); } return q; }, NO = {};
+const RGB = new Map(), rgb = c => { let q = RGB.get(c); if (!q) { const k = new T.Color(c); RGB.set(c, q = [k.r, k.g, k.b]); } return q; }, NO = {}, BO = {};
 export class Particles {
   constructor(scene, n = 420) {
     this.n = n; this.p = []; this.i = 0; this.live = 0; this.mesh = new T.InstancedMesh(new T.IcosahedronGeometry(1, 1), new T.MeshBasicMaterial({ toneMapped: true }), n); this.mesh.frustumCulled = false; this.mesh.userData.shared = true;
@@ -46,7 +46,7 @@ export class Particles {
     for (let i = 0; i < n; i++) this.p.push({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, g: 0, s: 0, l: 0, L: 1, flat: false, r: 0, w: 0, c: rgb('#fff') }); this.d = new T.Object3D(); scene.add(this.mesh);
   }
   emit(x, y, z, o = NO) { const q = this.p[this.i]; if (q.l <= 0) this.live++; q.x = x; q.y = y; q.z = z; q.vx = o.vx || 0; q.vy = o.vy || 0; q.vz = o.vz || 0; q.g = o.g ?? 0; q.s = o.s || .06; q.l = q.L = o.l || .6; q.flat = !!o.flat; q.r = Math.random() * 6; q.w = o.flat ? 6 : 0; q.c = rgb(o.col || '#fff'); this.i = (this.i + 1) % this.n; }
-  burst(x, y, z, n, cols, o = NO) { for (let k = 0; k < n; k++) { const a = Math.random() * 6.283, v = (o.v || 2) * (.4 + Math.random() * .8); this.emit(x, y, z, { ...o, col: cols[k % cols.length], vx: Math.cos(a) * v, vz: Math.sin(a) * v, vy: (o.up || 3) * (.5 + Math.random() * .8), g: o.g ?? 9, s: (o.s || .06) * (.6 + Math.random() * .8), l: (o.l || .9) * (.7 + Math.random() * .6) }); } }
+  burst(x, y, z, n, cols, o = NO) { for (let k = 0; k < n; k++) { const a = Math.random() * 6.283, v = (o.v || 2) * (.4 + Math.random() * .8); const q = BO; q.flat = o.flat; q.col = cols[k % cols.length]; q.vx = Math.cos(a) * v; q.vz = Math.sin(a) * v; q.vy = (o.up || 3) * (.5 + Math.random() * .8); q.g = o.g ?? 9; q.s = (o.s || .06) * (.6 + Math.random() * .8); q.l = (o.l || .9) * (.7 + Math.random() * .6); this.emit(x, y, z, q); } }
   update(dt) {
     const m = this.mesh; if (!this.live) { m.visible = false; m.count = 0; return; } const d = this.d, col = m.instanceColor.array; let j = 0;
     for (let i = 0; i < this.n; i++) {

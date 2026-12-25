@@ -6,7 +6,7 @@ import { store } from './store.js';
 import { prepare } from './skins.js';
 import { TABS, RAR, find } from './catalog.js';
 import { sfx, buzz } from './audio.js';
-const coin = '<svg><use href="#i-coin"/></svg>', DAY = { k: 'd' };
+const coin = '<svg class="ic ic-coin" aria-hidden="true"></svg>', DAY = { k: 'd' };
 let X, P, tab = 'd', sel = null, yaw = 0, drag = null, spin = 0, box = null, tt = 0, run = 0, was = 0, timer;
 
 // ---------- миниатюры: рисует тот же рендер, что и игру, в угол холста прямо перед кадром. Второго WebGL нет
@@ -47,22 +47,22 @@ const price = (k, it) => { const c = store.price(k, it.id); return `${coin}${c}`
 function card(k, it) {
   const own = store.owns(k, it.id), on = P.look[k] === it.id, w = worn(), off = own ? 0 : store.off(k, it.id), b = document.createElement('button');
   b.className = `it r${it.rar}${on ? ' on' : own ? ' own' : P.coins < store.price(k, it.id) ? ' poor' : ''}${w.k === k && w.id === it.id ? ' sel' : ''}`; b.dataset.id = k + it.id;
-  b.append(thumb(k, it)); b.insertAdjacentHTML('beforeend', `<b>${esc(it.n)}</b><em>${on ? '<svg><use href="#i-check"/></svg>Надето' : own ? 'Есть' : `${off ? `<s>${it.price}</s>` : ''}${price(k, it)}`}</em>${off ? `<i>−${off}%</i>` : ''}`); b.onclick = () => pick(k, it); return b;
+  b.append(thumb(k, it)); b.insertAdjacentHTML('beforeend', `<b>${esc(it.n)}</b><em>${on ? '<svg class="ic ic-check" aria-hidden="true"></svg>Надето' : own ? 'Есть' : `${off ? `<s>${it.price}</s>` : ''}${price(k, it)}`}</em>${off ? `<i>−${off}%</i>` : ''}`); b.onclick = () => pick(k, it); return b;
 }
 const left = () => { const n = new Date(), e = new Date(n.getFullYear(), n.getMonth(), n.getDate() + 1), m = Math.max(1, Math.ceil((e - n) / 6e4)); return m >= 60 ? `${m / 60 | 0} ч ${m % 60} мин` : `${m} мин`; };
-function tabs() { const t = $('#tabs'); t.innerHTML = ''; for (const q of [DAY, ...TABS]) { const b = document.createElement('button'); if (q === DAY) { b.innerHTML = '<svg viewBox="0 0 24 24"><path d="M3.500 11.500L12 3h7.500A1.500 1.500 0 0 1 21 4.500V12l-8.500 8.500a2 2 0 0 1-2.800 0l-6.200-6.200a2 2 0 0 1 0-2.800z" fill="currentColor"/><circle cx="16.500" cy="7.500" r="1.900" fill="#fffaf0"/></svg>'; b.setAttribute('aria-label', 'Скидки и задания'); if (store.claimable()) b.classList.add('new'); } else b.textContent = q.n; if (q.k === tab) b.classList.add('on'); b.onclick = () => { sfx('tap'); tab = q.k; sel = null; draw(true); }; t.append(b); } }
+function tabs() { const t = $('#tabs'); t.innerHTML = ''; for (const q of [DAY, ...TABS]) { const b = document.createElement('button'); if (q === DAY) { b.innerHTML = '<svg class="ic ic-tag" aria-hidden="true"></svg>'; b.setAttribute('aria-label', 'Скидки и задания'); if (store.claimable()) b.classList.add('new'); } else b.textContent = q.n; if (q.k === tab) b.classList.add('on'); b.onclick = () => { sfx('tap'); tab = q.k; sel = null; draw(true); }; t.append(b); } }
 function draw(up) {
   const g = $('#grid'), y = up ? 0 : g.scrollTop; tabs(); g.innerHTML = ''; g.className = 'grid' + (tab === 'd' ? ' day' : '');
   if (tab === 'd') {
     const d = store.today(), sec = (h, n) => g.insertAdjacentHTML('beforeend', `<h3>${h}<span>${n}</span></h3>`);
     if (d.deal.length) { sec('Скидки дня', 'ещё ' + left()); for (const [k, id] of d.deal) g.append(card(k, find(k, id))); } sec('Задания дня', d.deal.length ? '' : 'ещё ' + left());
-    for (const t of store.tasks()) { const r = document.createElement('div'); r.className = 'task' + (t.got ? ' got' : t.done ? ' done' : ''); r.innerHTML = `<div><b>${t.t}</b><u><i style="width:${t.have / t.n * 100}%"></i></u></div>`; const b = document.createElement(t.done && !t.got ? 'button' : 'span'); b.innerHTML = t.got ? '<svg><use href="#i-check"/></svg>' : t.done ? `Забрать ${coin}${t.c}` : `<small>${t.have} из ${t.n}</small>${coin}${t.c}`; if (t.done && !t.got) b.onclick = () => { const c = P.coins, n = store.claim(t.id); if (!n) { draw(); return; } sfx('coin'); buzz(15); count(c); draw(); }; r.append(b); g.append(r); }
+    for (const t of store.tasks()) { const r = document.createElement('div'); r.className = 'task' + (t.got ? ' got' : t.done ? ' done' : ''); r.innerHTML = `<div><b>${t.t}</b><u><i style="width:${t.have / t.n * 100}%"></i></u></div>`; const b = document.createElement(t.done && !t.got ? 'button' : 'span'); b.innerHTML = t.got ? '<svg class="ic ic-check" aria-hidden="true"></svg>' : t.done ? `Забрать ${coin}${t.c}` : `<small>${t.have} из ${t.n}</small>${coin}${t.c}`; if (t.done && !t.got) b.onclick = () => { const c = P.coins, n = store.claim(t.id); if (!n) { draw(); return; } sfx('coin'); buzz(15); count(c); draw(); }; r.append(b); g.append(r); }
   } else { const t = TABS.find(q => q.k === tab), have = t.items.filter(i => store.owns(tab, i.id)).length; for (const it of t.items) g.append(card(tab, it)); g.insertAdjacentHTML('beforeend', `<p>${have === t.items.length ? 'Собрано всё' : `Собрано ${have} из ${t.items.length}`}</p>`); }
   g.scrollTop = y; bar();
 }
 function bar() {
   const { k, id } = worn(), it = find(k, id), own = store.owns(k, it.id), c = store.price(k, it.id), off = own ? 0 : store.off(k, it.id), b = $('#sBuy'), need = c - P.coins; $('#sName').textContent = it.n; $('#sRar').textContent = RAR[it.rar]; $('#sRar').className = 'r' + it.rar;
-  b.className = 'btn ' + (own ? 'cream is' : need > 0 ? 'cream' : 'red'); b.disabled = own; b.innerHTML = own ? '<svg><use href="#i-check"/></svg>Надето' : need > 0 ? `Не хватает ${coin}${need}` : `Купить ${off ? `<s>${it.price}</s>` : ''}${coin}${c}`; b.onclick = () => buy(k, it, c);
+  b.className = 'btn ' + (own ? 'cream is' : need > 0 ? 'cream' : 'red'); b.disabled = own; b.innerHTML = own ? '<svg class="ic ic-check" aria-hidden="true"></svg>Надето' : need > 0 ? `Не хватает ${coin}${need}` : `Купить ${off ? `<s>${it.price}</s>` : ''}${coin}${c}`; b.onclick = () => buy(k, it, c);
 }
 function pick(k, it) { sfx('tap'); if (store.owns(k, it.id)) { store.wear(k, it.id); sel = tab === 'd' ? { k, id: it.id } : null; } else sel = { k, id: it.id }; draw(); }
 // счётчик монет докручивается до нового числа
@@ -70,7 +70,7 @@ function count(from) { clearInterval(timer); const to = P.coins, t0 = performanc
 function buy(k, it, seen) {
   if (store.price(k, it.id) !== seen) { draw(); X.ui.note('Наступил новый день, скидки сменились'); return; }
   const c = P.coins, b = $('#sBuy'); if (!store.buy(k, it, seen)) { sfx('no'); buzz(30); b.classList.remove('no'); void b.offsetWidth; b.classList.add('no'); X.ui.note('Монеты дают за матчи и задания'); return; }
-  sel = tab === 'd' ? { k, id: it.id } : null; count(c); draw(); sfx('coin'); setTimeout(() => sfx('sunk'), 160); buzz([15, 40, 25]); spin = 1; const m = X.menu.balls[0]; if (m) m.jump = 1; b.innerHTML = '<svg><use href="#i-check"/></svg>Твоё!'; document.querySelector(`[data-id="${k + it.id}"]`)?.classList.add('pop');
+  sel = tab === 'd' ? { k, id: it.id } : null; count(c); draw(); sfx('coin'); setTimeout(() => sfx('sunk'), 160); buzz([15, 40, 25]); spin = 1; const m = X.menu.balls[0]; if (m) m.jump = 1; b.innerHTML = '<svg class="ic ic-check" aria-hidden="true"></svg>Твоё!'; document.querySelector(`[data-id="${k + it.id}"]`)?.classList.add('pop');
   const p = m?.root.position || { x: 0, y: .8, z: 0 }, cs = [['#fff3d6', '#ffc62e'], ['#3aa0ff', '#bfe0ff', '#fff'], ['#9b6bff', '#ff8fd0', '#fff'], ['#ffc62e', '#ff5a5f', '#3aa0ff', '#5cc46a', '#fff3a8']][it.rar]; for (let i = 0; i <= it.rar; i++) setTimeout(() => X.game.fx.burst(p.x, p.y + .5, p.z, 16 + it.rar * 6, cs, { flat: 1, s: .075, up: 4.2, v: 1.7, g: 7, l: 1.4 }), i * 170);
 }
 // тумба под героем

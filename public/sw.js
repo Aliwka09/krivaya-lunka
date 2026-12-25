@@ -1,6 +1,6 @@
 // Страница всегда берётся из сети, поэтому новая версия видна сразу. Без сети работает сохранённая копия: игра с ботами.
 const V = '%V%', C = 'lunka-' + V;
-const CORE = ['/', '/style.css?' + V, '/app.js?' + V, '/manifest.webmanifest', '/icon-192.png', '/logo@2x.webp', ...['laugh', 'cool', 'cry', 'angry', 'clown', 'clap', 'shock', 'peace'].map(k => '/emo/' + k + '.webp'), ...['latin', 'cyrillic'].flatMap(s => ['/fonts/dela-' + s + '.woff2', ...[500, 700, 900].map(w => `/fonts/rubik-${s}-${w}.woff2`)])];
+const CORE = ['/', '/style.css?' + V, '/app.js?' + V, '/manifest.webmanifest', '/icon-192.png', '/logo@2x.webp', '/ico.webp?' + V, '/ico-l.webp?' + V, ...['laugh', 'cool', 'cry', 'angry', 'clown', 'clap', 'shock', 'peace'].map(k => '/emo/' + k + '.webp'), ...['latin', 'cyrillic'].flatMap(s => ['/fonts/dela-' + s + '.woff2', ...[500, 700, 900].map(w => `/fonts/rubik-${s}-${w}.woff2`)])];
 self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => c.addAll(CORE.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('lunka-') && x !== C).map(x => caches.delete(x)))).then(() => self.clients.claim())); });
 const saved = k => caches.open(C).then(c => c.match(k));

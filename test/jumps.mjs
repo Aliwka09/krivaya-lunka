@@ -3,7 +3,7 @@
 import { MAPS } from '../shared/maps.js'; import * as P from '../shared/physics.js';
 const GAP = ['Гиперпрыжок', 'Риф'], N = +process.argv[2] || 150, V = process.argv[3]; let seed = 11; const R = () => (seed = seed * 16807 % 2147483647) / 2147483647;
 let steps = 0, shots = 0, ob = 0, gap = 0, port = 0, wet = 0, big = 0, worst = 0; const by = {}, hist = {}; const kinds = ['обычный', 'раздутый', 'куб', 'толчки', 'лёд', 'магнит', 'лунка сдвинута'];
-for (const m of MAPS) { const C = P.compile(m), isl = GAP.includes(m.n);
+for (const m of MAPS) { const C = P.compile(m), isl = C.isl || GAP.includes(m.n);
   for (let g = 0; g < N; g++) { const b = P.newBall(m, g % 4); b.rs = 1 + Math.floor(R() * 1e6); let st = R() * 60; const kd = g % 7;
     if (g % 3) { for (let k = 0; k < 40; k++) { const [x0, y0, x1, y1] = C.box, o = g % 3 === 1 && C.movers.length ? C.movers[Math.floor(R() * C.movers.length)] : null, x = o ? o.x + (R() - .5) * 2.4 : x0 + R() * (x1 - x0), y = o ? o.y + (R() - .5) * 2.4 : y0 + R() * (y1 - y0); if (P.clear(C, x, y, .3) && !C.bumps.some(o => Math.hypot(x - o.x, y - o.y) < (o.r || .42) + .3) && !C.Z.some(z => z.t === 'water' && P.segDist(...z.c.slice(0, 4), x, y)[0] < z.c[4])) { b.x = b.lx = x; b.y = b.ly = y; break; } } }
     for (let k = 0; k < 4 && !b.sunk; k++) { shots++; const ef = {}; const s0 = st; if (kd === 1) { ef.giant = st + R() * 4; } if (kd === 2) ef.cube = st + R() * 5; if (kd === 4) ef.freeze = st + R() * 3; if (kd === 5) ef.magnet = st + 9; if (kd === 6) ef.shift = st + R() * 4; P.shoot(b, R() * 6.2832, Math.sqrt(R())); let kick = kd === 3 ? 120 * R() * 2 | 0 : -1, e = '', pe = {};

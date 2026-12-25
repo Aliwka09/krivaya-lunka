@@ -64,6 +64,8 @@ export const store = {
   tasks() { return this.today().task.map(t => ({ ...TASKS[t.id], id: t.id, have: t.n, got: t.got, done: t.n >= TASKS[t.id].n })); },
   claim(id) { const t = this.today().task.find(t => t.id === id), q = TASKS[id]; if (!t || t.got || t.n < q.n) return 0; t.got = 1; mem.coins = int(mem.coins + q.c); this.save(); return q.c; },
   claimable() { return this.tasks().filter(t => t.done && !t.got).length; },
+  // «Мусабака»: монеты за верные подсказки друзьям
+  helped(n) { const c = 10 * int(n, 5); if (c) { mem.coins = int(mem.coins + c); this.save(); } return c; },
   // награда за матч; один матч оплачивается один раз
   reward(match, place, players, holes, aces, bots) {
     match = String(match ?? ''); if (!match || this.p.paid.includes(match)) return null; players = Math.max(1, Math.min(4, int(players, 4))); place = Math.min(players - 1, int(place, 3)); holes = Math.min(9, int(holes, 9)); aces = Math.min(holes, int(aces, 9));

@@ -135,7 +135,7 @@ export class RoomBox extends DurableObject {
     const old = this.socks.get(pub);
     // Та же вкладка уже переподключилась, а это её более раннее соединение дошло с опозданием
     if (old && b.tab && old.tab === b.tab && old.seq > b.seq) { b.dead = true; return this.kick(b, 4002, 'late'); }
-    this.socks.set(pub, b); b.pid = pub; const er = this.room.join(pub, { look: m.look, name: u.nick });
+    this.socks.set(pub, b); b.pid = pub; const er = this.room.join(pub, { look: m.look, name: u.nick, qs: m.qs });
     if (er) { if (old) this.socks.set(pub, old); else this.socks.delete(pub); b.pid = null; b.dead = true; return this.kick(b, 4003, er, er); }
     this.used = this.dirty = true; this.act = Date.now(); if (old && old !== b) { old.dead = true; this.kick(old, 4001, 'dup'); }
     const q = b.wait; b.wait = null; for (const x of q) this.handle(b, x);

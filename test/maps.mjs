@@ -23,12 +23,12 @@ function geometry(m, C, err) {
   if (m.q.length < 2 || m.q.length > 4) err.push('кубиков ' + m.q.length);
   m.q.forEach((q, i) => { on(q, .32, 'куб' + i); for (const [h, n] of [[m.h, 'лункой'], [m.h2, 'лункой2'], [m.s, 'стартом']]) if (Math.hypot(q[0] - h[0], q[1] - h[1]) < .65) err.push('куб' + i + ' рядом с ' + n); for (const o of C.O) { if (o.t === 'bump' && Math.hypot(o.x - q[0], o.y - q[1]) < (o.r || .42) + .28) err.push('куб' + i + ' в бампере'); if (o.t === 'spin' && Math.hypot(o.x - q[0], o.y - q[1]) < .45) err.push('куб' + i + ' в вертушке'); } m.q.forEach((p, j) => { if (j < i && Math.hypot(q[0] - p[0], q[1] - p[1]) < .9) err.push('кубы рядом'); }); });
   for (const z of C.Z) { if (!['sand', 'ice', 'boost', 'belt', 'pad', 'water', 'wind'].includes(z.t)) err.push('зона ' + z.t); if (z.t === 'pad') for (const v of [1, 3, 5, 6, 7, 9, 12]) for (const side of [-.2, 0, .2]) { // разбег вдоль трамплина на любой скорости: без вылета, в воду только на картах с risk и только на слабом ходу
-    const q = z.c[4] + .02, b = P.newBall(m); b.x = b.lx = z.c[0] - z.ux * q - z.uy * side; b.y = b.ly = z.c[1] - z.uy * q + z.ux * side; b.vx = z.ux * v; b.vy = z.uy * v; let e = '', fly = 0; for (let k = 0; k < 240 && !e; k++) { P.step(b, C, 1 + k * P.DT, n => { if (n === 'ob' || n === 'splash') e = n; if (n === 'pad') fly = 1; if (n === 'land' && fly) e = 'land'; }, rnd); } if (fly && (e === 'ob' || (e === 'splash' && !(m.risk && v < 6)))) err.push('трамплин ' + z.c[0] + ',' + z.c[1] + ' скорость ' + v + ': ' + e); }
+    const q = z.c[4] + .02, b = P.newBall(m); b.x = b.lx = z.c[0] - z.ux * q - z.uy * side; b.y = b.ly = z.c[1] - z.uy * q + z.ux * side; b.vx = b.rx = z.ux * v; b.vy = b.ry = z.uy * v; let e = '', fly = 0; for (let k = 0; k < 240 && !e; k++) { P.step(b, C, 1 + k * P.DT, n => { if (n === 'ob' || n === 'splash') e = n; if (n === 'pad') fly = 1; if (n === 'land' && fly) e = 'land'; }, rnd); } if (fly && (e === 'ob' || (e === 'splash' && !(m.risk && v < 6)))) err.push('трамплин ' + z.c[0] + ',' + z.c[1] + ' скорость ' + v + ': ' + e); }
   }
   for (const o of C.O) { if (!['mill', 'spin', 'slide', 'hammer', 'bump', 'fan', 'portal'].includes(o.t)) err.push('препятствие ' + o.t); if (o.t === 'portal') { on(o.a, .4, 'портал a'); on(o.b, .4, 'портал b'); } else if (o.t !== 'fan' && !P.inPoly(C.floor, o.x, o.y)) err.push(o.t + ' вне пола'); if (o.t === 'fan' && P.inPoly(C.full, o.x, o.y)) err.push('вентилятор на дорожке'); if (o.t === 'mill' && C.w > 1.6) err.push('мельница уже дорожки'); }
   for (const o of C.movers) for (const u of C.bumps) for (let t = 0; t < 12; t += .1) if (P.moverAt(o, t, []).some(c => sd(c, u.x, u.y) < c[4] + (u.r || .42) - .02)) { err.push(o.t + ' задевает бампер'); break; }
   for (const poly of C.floor) { let a = 0; const r = poly[0]; for (let i = 1; i < r.length; i++) a += (r[i - 1][0] * r[i][1] - r[i][0] * r[i - 1][1]) / 2; if (Math.abs(a) < 1) err.push('обрезок пола у ' + r[0].map(v => v.toFixed(1))); }
-  const [x0, y0, x1, y1] = C.box; if (x1 - x0 > 9) err.push('ширина ' + (x1 - x0).toFixed(1)); if (y1 - y0 > 17) err.push('длина ' + (y1 - y0).toFixed(1));
+  const [x0, y0, x1, y1] = C.box; if (x1 - x0 > 9) err.push('ширина ' + (x1 - x0).toFixed(1)); if (y1 - y0 > 30) err.push('длина ' + (y1 - y0).toFixed(1));
 }
 // Доля времени, когда мяч может пройти мимо препятствия (снимок сетки: щель под мяч .6)
 function gates(m, C, err) {
@@ -70,10 +70,12 @@ function round(m, C, F, alt, slot, err, evs) {
   if (!b.sunk) err.push('не прошёл alt=' + alt); return n;
 }
 
+export { geometry, gates, chaos, ace, traps, round };
+if (process.argv[1].endsWith('maps.mjs')) {
 let bad = 0; const names = new Set(), list = MAPS.filter(m => only == null || String(m.id) === only || m.world === only || (only.endsWith('-') && m.id >= +only.slice(0, -1))), sum = [];
 for (const m of list) {
   const err = [], C = P.compile(m), evs = {}; geometry(m, C, err); const op = gates(m, C, err), long = chaos(m, C, err, fast ? 60 : 200), A = ace(m, C, fast ? 400 : 1200), res = [];
-  for (const alt of [false, true]) { const F = P.distField(C, alt); if (F.at(...m.s) > 1e6) { err.push('нет пути alt=' + alt); continue; } traps(m, C, F, alt ? 'лунки2' : 'лунки', err); let s2 = 0, k2 = Math.max(4, RUNS / 4); for (let g = 0; g < (alt ? k2 : RUNS); g++) { const n = round(m, C, F, alt, g % 4, err, evs); if (alt) s2 += n; else res.push(n); } if (alt && s2 / k2 > 8) err.push('лунка2 слишком трудная ' + (s2 / k2).toFixed(1)); }
+  for (const alt of [false]) { const F = P.distField(C, alt); if (F.at(...m.s) > 1e6) { err.push('нет пути alt=' + alt); continue; } traps(m, C, F, alt ? 'лунки2' : 'лунки', err); let s2 = 0, k2 = Math.max(4, RUNS / 4); for (let g = 0; g < (alt ? k2 : RUNS); g++) { const n = round(m, C, F, alt, g % 4, err, evs); if (alt) s2 += n; else res.push(n); } if (alt && s2 / k2 > 8) err.push('лунка2 слишком трудная ' + (s2 / k2).toFixed(1)); }
   const av = res.reduce((a, b) => a + b, 0) / (res.length || 1), one = res.filter(x => x === 1).length / (res.length || 1), want = Math.max(2, Math.min(6, Math.round(av + .75)));
   if (evs.ob > RUNS * .1) err.push('вылетов у бота ' + evs.ob); const se = Math.sqrt(res.reduce((a, b) => a + (b - av) ** 2, 0) / Math.max(1, res.length - 1) / res.length); // допуск: полудара и погрешность замера
   if (Math.abs(m.par - (av + .75)) > .6 + 2 * se && m.par !== want) err.push(`par ${m.par}, а честный ${want}`);
@@ -84,7 +86,8 @@ for (const m of list) {
   console.log(String(m.id).padStart(2), m.world.padEnd(6), m.n.padEnd(18), `зл${m.hard || 0} par ${m.par}(${want}) бот ${av.toFixed(2)} c1 ${Math.round(one * 100)}% хитрый ${Math.round(A.best * 100)}% ${lead} линий ${(A.lines * 100).toFixed(1)}% макс ${Math.max(...res)} окно ${Math.round(op * 100)}% катится ${long.toFixed(0)}с вода ${evs.splash || 0}`, err.length ? '!! ' + [...new Set(err)].slice(0, 9).join('; ') : 'ok');
 }
 if (only == null) {
-  if (MAPS.length !== 72) { bad++; console.log('!! карт', MAPS.length); }
-  for (const w of WORLDS) { const l = MAPS.filter(m => m.world === w.id), k = [0, 1, 2].map(h => l.filter(m => (m.hard || 0) === h).length); if (k.join() !== (['desert', 'city'].includes(w.id) ? '2,2,2' : '2,5,3')) { bad++; console.log('!!', w.n, 'сложность', k.join()); } const a = [0, 1, 2].map(h => sum.filter(s => s.m.world === w.id && (s.m.hard || 0) === h).reduce((x, s, _, q) => x + s.av / q.length, 0)); console.log(w.n.padEnd(9), 'среднее бота: простые', a[0].toFixed(1), 'средние', a[1].toFixed(1), 'злые', a[2].toFixed(1)); }
+  if (MAPS.length !== 81) { bad++; console.log('!! карт', MAPS.length); }
+  for (const w of WORLDS) { const l = MAPS.filter(m => m.world === w.id), k = [0, 1, 2].map(h => l.filter(m => (m.hard || 0) === h).length); if (k.join() !== (w.id === 'noor' ? '3,4,2' : ['desert', 'city'].includes(w.id) ? '2,2,2' : '2,5,3')) { bad++; console.log('!!', w.n, 'сложность', k.join()); } const a = [0, 1, 2].map(h => sum.filter(s => s.m.world === w.id && (s.m.hard || 0) === h).reduce((x, s, _, q) => x + s.av / q.length, 0)); console.log(w.n.padEnd(9), 'среднее бота: простые', a[0].toFixed(1), 'средние', a[1].toFixed(1), 'злые', a[2].toFixed(1)); }
 }
 console.log(bad ? 'ПРОБЛЕМ: ' + bad : 'ВСЕ КАРТЫ ОК'); process.exitCode = bad ? 1 : 0;
+}

@@ -32,7 +32,7 @@ with sync_playwright() as p:
         if HOLE == 2 and s % 14 == 9: random.choice(P).evaluate(f'__cut({random.randint(3000, 8000)})'); cuts += 1
     L = [g.evaluate('__log') for g in P]; OUT = [g.evaluate('__out') for g in P]; st = [g.evaluate('__stat') for g in P]; EV = [e for g in P for e in g.evaluate('window.__ev||[]')]; names = P[0].evaluate('__g.S.list.map(i=>i)'); b.close()
 q = lambda a, x: sorted(a)[int(len(a) * x)] if a else 0
-own = {}; err = []; still = []; roll = []; ph = [[], [], []]; bm = []; jo = []; jr = []; frames = 0
+stuck = {}; own = {}; err = []; still = []; roll = []; ph = [[], [], []]; bm = []; jo = []; jr = []; frames = 0
 for k, l in enumerate(L):
     for r in l:
         if r[2]: own.setdefault((r[0], r[1]), []).append(r)
@@ -52,8 +52,12 @@ for k, l in enumerate(L):
                     if any(v[0] == r[0] and v[1] == r[1] and -.1 < r[3] - v[2] < 2.5 for v in EV): bm.append(e); continue
                     while j > 0 and O[i][3] - O[j][3] < 1.6 and math.hypot(O[j][4] - O[max(0, j - 4)][4], O[j][5] - O[max(0, j - 4)][5]) > .004: j -= 1
                     t = O[i][3] - O[j][3]; ph[0 if t < .35 else 1 if t < .7 else 2].append(e)
-                elif math.hypot(O[i][4] - z[4], O[i][5] - z[5]) < .01: still.append(e)
+                elif math.hypot(O[i][4] - z[4], O[i][5] - z[5]) < .01:
+                    still.append(e)
+                    if e > .1: stuck.setdefault((k, names[r[0]], r[1][:5]), []).append((round(r[3], 1), round(e, 2), O[i][4:6], r[4:6]))
 mine = {(o[0], o[1]): o[3] for l in OUT for o in l if o[2]}; lag = [o[3] - mine[(o[0], o[1])] for l in OUT for o in l if not o[2] and (o[0], o[1]) in mine]
 print(f'пинг {LAT * 4}+{JIT * 2} мс туда-обратно между телефонами x2, игроков {N}, дыры {HOLE}, обрывов {cuts}, тормоза {SLOW}: кадров {frames}, ударов {sum(x["shot"] for x in st)}, подлянок {sum(x["pr"] for x in st)}, столкновений {sum(x["bump"] for x in st)}')
 print(f'  расхождение: медиана {q(err, .5):.3f}, 95% {q(err, .95):.2f}; в движении 50% {q(roll, .5):.2f}, 95% {q(roll, .95):.2f}; после удара до .35 с 95% {q(ph[0], .95):.2f}, .35-.7 с {q(ph[1], .95):.2f}, дальше {q(ph[2], .95):.2f} (50% {q(ph[2], .5):.3f}); после столкновений 50% {q(bm, .5):.2f}, 95% {q(bm, .95):.2f}; лежащий 95% {q(still, .95):.3f}, 99% {q(still, .99):.3f}')
 print(f'  скачки: свой {len(jo)} {jo[:6]}, чужой {len(jr)} {jr[:8]}; попадание у соперника позже на {q(lag, .5):.0f} мс, 95% {q(lag, .95):.0f} мс ({len(lag)})')
+
+for k, v in stuck.items(): print('  лежащий не там: смотрит', k[0], 'карта', k[1], 'мяч', k[2], 'кадров', len(v), 'с', v[0], 'по', v[-1])
