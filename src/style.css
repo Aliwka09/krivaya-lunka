@@ -197,3 +197,7 @@ h2,.plq b,.sw b,#sName,.grid h3{color:var(--deep)}.fld{color:var(--ink);font-wei
 @media (orientation:portrait){#hud.qopen #emos{bottom:calc(var(--b) + var(--qh) + 142px)}}
 @media (orientation:portrait) and (min-width:700px){#hud.qopen #emos{bottom:calc(var(--b) + var(--qh) + 24px);right:calc(var(--r) + 100px)}}
 @media (orientation:landscape){#hud.qopen #emos{right:calc(var(--r) + var(--qw) + 22px);grid-template-columns:repeat(7,1fr);z-index:7}#hud.qopen #emos button{width:min(54px,calc((100vw - var(--qw) - 80px)/7));height:min(54px,calc((100vw - var(--qw) - 80px)/7))}}
+
+#emos button img{width:118%;height:118%;margin:-9%;max-width:none}
+@media (orientation:portrait) and (max-width:699px){#lobby .mq{min-height:54px!important}#lobby .pan.qz #lRule{display:none}#lobby .lv{font-size:0;gap:0}#lobby .lv .seg button{min-height:46px;font-size:12.5px}#lobby .lv .ic{width:24px;height:24px}#lobby .hl2 .seg button{height:38px}}
+@media (orientation:portrait) and (max-width:699px) and (min-height:701px){#lobby .pan.low{max-height:calc(100% - 126px)}}
