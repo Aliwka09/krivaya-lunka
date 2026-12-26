@@ -1,5 +1,6 @@
 // Проверка правил матча без сети: полный матч, вход посреди игры, уход, подлянки, мусор на входе, честность.
-import { Room, PRANKS, PRANK_MS, MAXSTROKES, RUSH, LASTCALL, JESTS, HUSH, CHAOS_BOX } from '../shared/room.js'; import { MAPS, WORLDS, LIMIT } from '../shared/maps.js'; import assert from 'node:assert';
+import { Room as Room0, PRANKS, PRANK_MS, MAXSTROKES, RUSH, LASTCALL, JESTS, HUSH, CHAOS_BOX } from '../shared/room.js'; import { MAPS, WORLDS, LIMIT } from '../shared/maps.js'; import assert from 'node:assert';
+class Room extends Room0 { constructor(o) { super(o); this.nocut = true; } } // здесь проверяем правила и без завершения матча у оставшегося в одиночку, см. late.mjs
 let seed = +(process.argv[2] || 1) * 7919; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
 let now = 1e6; const box = {}, mk = () => new Room({ send: (id, m) => (box[id] ||= []).push(JSON.parse(JSON.stringify(m))), now: () => now, rnd }); const L = { c: 'cat', b: 'own', h: 'none', t: 'none' };
 const P = (r, id) => r.players.find(p => p.id === id), room = (...ids) => { const r = mk(); for (const id of ids) assert.equal(r.join(id, { name: id, look: L }), null); r.msg(ids[0], { t: 'start' }); now = r.t0 + 100; return r; };
@@ -55,7 +56,7 @@ const give = (r, id, k) => { P(r, id).held = [k]; }, use = (r, id, to) => r.msg(
 const play = (g, n, ...ids) => { const r = mk(); for (const id of ids) r.join(id, { name: id, look: L }); r.msg(ids[0], { t: 'set', g, n }); r.msg(ids[0], { t: 'start' }); now = r.t0 + 100; return r; };
 const fin = (r, id, n, ms = 1000) => { now += ms; r.msg(id, { t: 'in', n }); }, res = r => { now = r.closeAt || r.end; r.tick(); assert.equal(r.phase, 'res'); }, go = r => { for (const p of r.players) if (p.on) r.msg(p.id, { t: 'next' }); now = r.t0 + 100; }, st = (r, id) => r.state().players.find(p => p.id === id);
 { // выбор режима: только хозяин, только известный, виден всем
-  const r = mk(); r.join('a', { name: 'a' }); r.join('b', { name: 'b' }); r.msg('b', { t: 'set', g: 'race' }); assert.equal(r.set.g, 'classic'); r.msg('a', { t: 'set', g: 'constructor' }); assert.equal(r.set.g, 'classic'); r.msg('a', { t: 'set', g: 'race' }); assert.equal(box.b.at(-1).set.g, 'race'); r.msg('a', { t: 'start' }); r.msg('a', { t: 'set', g: 'out' }); assert.equal(r.set.g, 'race', 'посреди матча режим не меняется');
+  const r = mk(); r.join('a', { name: 'a' }); r.join('b', { name: 'b' }); r.msg('b', { t: 'set', g: 'race' }); assert.equal(r.set.g, 'race', 'режим меняет любой'); r.msg('b', { t: 'set', g: 'classic' }); r.msg('a', { t: 'set', g: 'constructor' }); assert.equal(r.set.g, 'classic'); r.msg('a', { t: 'set', g: 'race' }); assert.equal(box.b.at(-1).set.g, 'race'); r.msg('a', { t: 'start' }); r.msg('a', { t: 'set', g: 'out' }); assert.equal(r.set.g, 'race', 'посреди матча режим не меняется');
   const old = r.dump(); delete old.set.g; const q = mk(); q.load(JSON.parse(JSON.stringify(old))); assert.equal(q.set.g, 'classic');
 }
 { // гонка: очки за порядок, удары без предела, не закатил ноль, запоздалое попадание получает место после успевших

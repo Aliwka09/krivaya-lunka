@@ -25,19 +25,20 @@ const num = (v, a, b) => { v = typeof v === 'number' ? v : NaN; return isFinite(
 const str = (v, n) => typeof v !== 'string' && typeof v !== 'number' ? '' : [...String(v).slice(0, 200).replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufe00-\ufe0f<>]/g, '').trim()].slice(0, n).join('');
 const cleanLook = l => { l = l && typeof l === 'object' ? l : {}; return { c: str(l.c, 16), b: str(l.b, 16), h: str(l.h, 16), t: str(l.t, 16) }; };
 
+export const GRACE_OFF = 15000; // столько ждём пропавшего, если остался один игрок
 export class Room {
   constructor({ send, now = Date.now, rnd = Math.random, onPhase = () => { } }) {
     Object.assign(this, { send, now, rnd, onPhase });
-    this.players = []; this.phase = 'lobby'; this.set = { n: 6, w: 'mix', g: 'classic' }; this.ser = false; this.lone = false; this.list = []; this.i = 0; this.t0 = 0; this.end = 0; this.match = ''; this.boxes = []; this.seen = []; this.first = false; this.closeAt = 0; this.emptyAt = now(); this.trust = false; this.qused = []; this.qseen = []; this.ask = new Ask(this); // ask: вопросы «Мусабаки»; trust: игра с ботами, пути мячей не шлются
+    this.players = []; this.phase = 'lobby'; this.set = { n: 6, w: 'mix', g: 'classic', d: 1 }; this.ser = false; this.lone = false; this.list = []; this.i = 0; this.t0 = 0; this.end = 0; this.match = ''; this.boxes = []; this.seen = []; this.first = false; this.closeAt = 0; this.emptyAt = now(); this.trust = false; this.cut = null; this.wait = 0; this.qused = []; this.qseen = []; this.ask = new Ask(this); // ask: вопросы «Мусабаки»; trust: игра с ботами, пути мячей не шлются
   }
-  dump() { const { players, phase, set, list, i, t0, end, match, closeAt, first, boxes, seen, ser, lone, qused, qseen } = this; return { players: players.map(p => ({ ...p, on: false })), phase, set, list, i, t0, end, match, closeAt, first, boxes, seen, ser, lone, qused, qseen }; }
-  load(d) { Object.assign(this, d); this.seen ||= []; this.qused ||= []; this.qseen ||= []; this.set.g ||= 'classic'; this.players.forEach(p => { p.on = p.bot || false; p.off = this.now(); }); if (this.list.some(i => !MAPS[i])) { this.phase = 'lobby'; this.list = []; this.i = 0; this.end = 0; } this.boxes = this.map ? this.map.q.map((_, i) => this.boxes?.[i] || 0) : []; }
+  dump() { const { cut, players, phase, set, list, i, t0, end, match, closeAt, first, boxes, seen, ser, lone, qused, qseen } = this; return { players: players.map(p => ({ ...p, on: false })), cut, phase, set, list, i, t0, end, match, closeAt, first, boxes, seen, ser, lone, qused, qseen }; }
+  load(d) { Object.assign(this, d); this.seen ||= []; this.qused ||= []; this.qseen ||= []; this.set.g ||= 'classic'; this.set.d ??= 1; this.players.forEach(p => { p.on = p.bot || false; p.off = this.now(); }); if (this.list.some(i => !MAPS[i])) { this.phase = 'lobby'; this.list = []; this.i = 0; this.end = 0; } this.boxes = this.map ? this.map.q.map((_, i) => this.boxes?.[i] || 0) : []; }
   get map() { return MAPS[this.list[this.i]]; }
   get host() { return (this.players.find(p => p.on && !p.bot) || this.players[0])?.id; }
   all(m, but) { for (const p of this.players) if (p.on && !p.bot && p.id !== but) this.send(p.id, m); }
   state() {
-    return { t: 'state', now: this.now(), phase: this.phase, set: this.set, list: this.list, i: this.i, t0: this.t0, end: this.end, match: this.match, host: this.host, boxes: this.boxes, rank: this.rank(), last: this.last, ser: this.ser, lone: this.lone,
-      players: this.players.filter(p => p.on || this.phase !== 'lobby').map(p => ({ id: p.id, name: p.name, look: p.look, slot: p.slot, on: p.on, bot: p.bot, sc: p.sc, n: p.n, done: p.done, ready: p.ready, held: p.held, best: p.best, v: p.v, tm: Math.round((p.tm || 0) * 10) / 10, im: p.im || {}, late: !!p.late, from: p.from || 0, miss: p.done && !p.made, pl: this.place(p), pt: p.pt || [], ws: p.ws || [], out: p.out ?? null, jest: !!p.jest, ...(this.ask.on ? { qs: p.qz?.s || '', qa: p.qz?.s === 'ask' ? p.qz.ask : 0, qk: p.qk || 0, hl: p.hl || 0 } : {}) })) };
+    return { t: 'state', now: this.now(), phase: this.phase, set: this.set, list: this.list, i: this.i, t0: this.t0, end: this.end, match: this.match, host: this.host, boxes: this.boxes, rank: this.rank(), last: this.last, ser: this.ser, lone: this.lone, cut: this.cut, wait: this.wait,
+      players: this.players.filter(p => p.on || this.phase !== 'lobby').map(p => ({ id: p.id, name: p.name, look: p.look, slot: p.slot, on: p.on, bot: p.bot, sc: p.sc, n: p.n, done: p.done, ready: p.ready, held: p.held, best: p.best, v: p.v, tm: Math.round((p.tm || 0) * 10) / 10, im: p.im || {}, late: !!p.late, from: p.from || 0, miss: p.done && !p.made, pl: this.place(p), pt: p.pt || [], ws: p.ws || [], out: p.out ?? null, jest: !!p.jest, ...(this.ask.on ? { qs: p.qz?.s || '', qa: p.qz?.s === 'ask' ? p.qz.ask : 0, qk: p.qk || 0, hl: p.hl || 0, sh: p.sh ? 1 : 0, hx: p.hx || 0, tk: p.tk || 0 } : {}) })) };
   }
   get max() { return racing(this.set.g) ? RACE_MAX : MAXSTROKES; }
   // Эта лунка последняя? На вылет играют, пока не останется один
@@ -47,6 +48,7 @@ export class Room {
   // На вылет: кто продержался дольше, в дуэли кто взял больше лунок. Полная ничья остаётся ничьей
   // При равенстве выше тот, кто играл с начала
   cmp(a, b) {
+    if (this.cut) { const d = this.cut.ids.includes(a.id) - this.cut.ids.includes(b.id); if (d) return d; } // бросивший матч всегда ниже оставшегося
     const t = (a.from || 0) - (b.from || 0) || (a.tm || 0) - (b.tm || 0); if (racing(this.set.g)) return sum(b.pt) - sum(a.pt) || (this.ask.on ? (b.qk || 0) - (a.qk || 0) : 0) || t;
     if (this.set.g === 'out' && !this.lone) { const o = p => alive(p) ? 1e9 : p.out; return o(b) - o(a) || sum(b.ws) - sum(a.ws) || total(a) - total(b) || t; }
     return total(a) - total(b) || b.best - a.best || t;
@@ -73,10 +75,10 @@ export class Room {
     }
     this.wake(); if (this.ask.on && m.qs) this.ask.recall(m.qs);
     if (!bot) { this.send(id, { t: 'you', id }); for (const q of this.players) if (q !== p && q.tr) this.send(id, { t: 'p', id: q.id, h: this.key, ...q.tr }); } // вернулся: чужие мячи докатываются, а не перескакивают
-    this.sync(); if (this.ask.on) this.ask.join(p); this.check(); return null;
+    this.sync(); if (this.ask.on) { this.ask.join(p); this.ask.bills(p); } this.check(); return null;
   }
   // Пока в комнате никого не было, часы лунки стояли: сдвигаем конец фазы
-  wake() { if (!this.emptyAt) return; const gap = this.now() - this.emptyAt; if (this.end) this.end += gap; if (this.closeAt) this.closeAt += gap; this.ask.wake(gap); this.emptyAt = 0; }
+  wake() { if (!this.emptyAt) return; const gap = this.now() - this.emptyAt; if (this.end) this.end += gap; if (this.closeAt) this.closeAt += gap; this.ask.wake(gap); for (const p of this.players) if (!p.on && p.off) p.off = Math.min(this.now(), p.off + gap); this.emptyAt = 0; } // и ждать друга начинаем заново: оба могли уйти в мессенджер
   leave(id, forever = false) {
     const p = this.players.find(p => p.id === id); if (!p) return;
     p.on = false; p.off = forever ? 0 : this.now(); this.ask.leave(p);
@@ -96,13 +98,13 @@ export class Room {
     return out.sort((a, b) => a.par + (a.hard || 0) - b.par - (b.hard || 0)).map(m => m.id);
   }
   start() {
-    this.players = this.players.filter(p => p.on); const k = this.players.length, out = this.set.g === 'out' && k > 1; this.ser = out && k === 2; this.lone = this.set.g === 'out' && k < 2;
+    this.cut = null; this.wait = 0; this.players = this.players.filter(p => p.on); const k = this.players.length, out = this.set.g === 'out' && k > 1; this.ser = out && k === 2; this.lone = this.set.g === 'out' && k < 2;
     this.qused = []; this.list = this.pick(out ? Math.max(2, k === 2 ? 3 : k - 1) : this.set.n); this.seen = [...this.seen.filter(x => !this.list.includes(x)), ...this.list].slice(-36);
     // запас на полные ничьи
     if (out) this.list.push(...this.pick(9).filter(x => !this.list.includes(x)).slice(0, 9 - this.list.length)); this.i = 0; this.match = Math.floor(this.rnd() * 1e9).toString(36) + this.now().toString(36);
     for (const p of this.players) this.fresh(p); this.hole();
   }
-  fresh(p) { Object.assign(p, { sc: [], pt: [], ws: [], out: null, best: 0, tm: 0, ht: 0, made: false, late: false, done: false, jest: false, from: 0, qz: null, qc: {}, qk: 0, hl: 0, sr: 0, wr: 0, plus: 0 }); }
+  fresh(p) { Object.assign(p, { sc: [], pt: [], ws: [], out: null, best: 0, tm: 0, ht: 0, made: false, late: false, done: false, jest: false, from: 0, qz: null, qc: {}, qk: 0, hl: 0, sr: 0, wr: 0, plus: 0, nx: {}, bl: [], sh: 0, tk: 0, hx: 0 }); }
   hole() {
     this.first = false; this.closeAt = 0; this.phase = 'play'; this.t0 = this.now() + (this.i ? 3800 : 5400); this.end = this.t0 + ((this.ask.on ? QLIMIT : LIMIT) + Math.max(0, this.map.par - 4) * 15) * 1000; this.boxes = this.map.q.map(() => 0);
     for (const p of this.players) { p.n = 0; p.done = false; p.auto = false; p.ready = false; p.held = []; p.v = p.tr = null; p.im = {}; p.gd = {}; p.hush = 0; p.late = false; p.made = false; p.ht = 0; p.jest = false; if (!alive(p)) { p.done = true; p.sc[this.i] = 0; } }
@@ -122,6 +124,7 @@ export class Room {
     const w = PRANKS.map(x => (STRONG.includes(x) ? 1 + .6 * k : 1 - .3 * k) * (p.held.includes(x) ? .2 : 1)); let r = this.rnd() * w.reduce((a, b) => a + b, 0);
     for (let i = 0; i < w.length; i++) if ((r -= w[i]) < 0) return PRANKS[i]; return PRANKS[0];
   }
+  mark(q, kind, until) { (q.im ||= {})[kind] = until + (IMMUNE_MS[kind] ?? IMMUNE); }
   open(q, kind, n) { const im = q.im ||= {}; if (im[kind] > n) return false; let k = 0; for (const x in im) if (im[x] - (IMMUNE_MS[x] ?? IMMUNE) > n) k++; return k < MAXFX; }
   check() {
     if (this.phase === 'play') { const act = this.players.filter(p => p.on); if (act.length && act.every(p => p.done) && !this.closeAt) this.closeAt = this.now() + 1600; }
@@ -148,8 +151,18 @@ export class Room {
     this.phase = 'res'; this.end = this.now() + 12000; this.onPhase(); this.sync();
   }
   next() { if (this.last) { this.phase = 'final'; this.end = 0; for (const p of this.players) p.ready = false; this.onPhase(); this.sync(); } else { this.i++; this.hole(); } }
+  // Остался один, остальные вышли. Кто вышел сам, того не ждём; у кого оборвалась связь, тому даём GRACE_OFF вернуться. Потом матч завершается
+  alone(n) {
+    if (this.trust || this.nocut || this.phase !== 'play' && this.phase !== 'res') { this.wait = 0; return false; } const h = this.players.filter(p => !p.bot && p.from !== 99), on = h.filter(p => p.on), off = h.filter(p => !p.on);
+    if (on.length !== 1 || !off.length) { if (this.wait) { this.wait = 0; this.sync(); } return false; } const till = Math.max(...off.map(p => p.off ? p.off + GRACE_OFF : 0)); if (n >= till) { this.abort(off); return true; } if (this.wait !== till) { this.wait = till; this.sync(); } return false;
+  }
+  // Недоигранная лунка не считается никому. cut: кто вышел и сколько лунок сыграно
+  abort(off) {
+    for (const p of this.players) this.ask.end(p); if (this.phase === 'play') for (const p of this.players) { if (p.done && p.made && p.sc[this.i] === 1 && p.best) p.best--; p.tm = Math.max(0, (p.tm || 0) - (p.done && p.sc[this.i] ? p.ht / 1000 : 0)); if (this.set.g === 'out' && p.out === this.i) p.out = null; for (const k of ['sc', 'pt', 'ws']) if (p[k]?.length > this.i) p[k].length = this.i; }
+    const holes = this.phase === 'play' ? this.i : this.i + 1; this.cut = { ids: off.map(p => p.id), names: off.map(p => p.name), holes }; this.i = Math.max(0, holes - 1); this.wait = 0; this.phase = 'final'; this.end = this.closeAt = 0; for (const p of this.players) p.ready = false; this.onPhase(); this.sync();
+  }
   tick() {
-    const n = this.now(); if (this.emptyAt) return;
+    const n = this.now(); if (this.emptyAt || this.alone(n)) return;
     if (this.phase === 'lobby') { if (this.players.some(p => !p.on && n - p.off > LOBBY_KEEP)) this.players = this.players.filter(p => p.on || n - p.off <= LOBBY_KEEP); }
     else if (this.phase === 'play' && ((this.closeAt && n >= this.closeAt) || n >= this.end)) this.results();
     else if (this.phase === 'play' && this.ask.on) this.ask.tick(n);
@@ -162,7 +175,7 @@ export class Room {
     switch (m.t) {
       case 'ping': this.send(id, { t: 'pong', c: num(m.c, 0, 1e15), s: n }); break;
       case 'look': p.look = cleanLook(m.look); p.name = str(m.name, 12) || p.name; this.sync(); break;
-      case 'set': if (id === this.host && this.phase === 'lobby') { if ([3, 6, 9].includes(m.n)) this.set.n = m.n; if (MODES.some(g => g.id === m.g) && m.g !== this.set.g) { this.set.w = homeWorld(m.g, this.set.g, this.set.w); this.set.g = m.g; } if (m.w === 'mix' || WORLDS.some(w => w.id === m.w)) this.set.w = m.w; this.sync(); } break;
+      case 'set': if (this.phase === 'lobby') { if ([3, 6, 9].includes(m.n)) this.set.n = m.n; if (MODES.some(g => g.id === m.g) && m.g !== this.set.g) { this.set.w = homeWorld(m.g, this.set.g, this.set.w); this.set.g = m.g; } if (m.w === 'mix' || WORLDS.some(w => w.id === m.w)) this.set.w = m.w; if ([0, 1, 2, 3].includes(m.d)) this.set.d = m.d; this.sync(); } break;
       case 'start': if (id === this.host && this.phase === 'lobby') this.start(); break;
       case 'p': { // путь мяча целиком, см. track.js; v: где он закончится
         const k = m.k; if (!live || p.done || !Array.isArray(k) || !k.length || k.length % 4 || k.length > 680 || (this.ask.on && !this.ask.path(p, m, k))) break;
@@ -190,11 +203,15 @@ export class Room {
       case 'bump': { const q = this.players.find(q => q.id === m.to); if (n - (p.bAt || 0) > 1000) { p.bAt = n; p.bN = 0; } if (live && ++p.bN <= 8 && q && q.on && !q.done && q !== p) { const e = { t: 'bump', id, vx: num(m.vx, -14, 14), vy: num(m.vy, -14, 14) }; if (this.ask.on) this.ask.push(q); if (q.bot) this.botBump?.(q.id, e); else this.send(q.id, e); } break; }
       case 'ans': if (live && !p.done && this.ask.on) this.ask.answer(p, m); break;
       case 'aid': if (live && !p.done && this.ask.on) this.ask.aid(p, m); break;
+      case 'buy': if (this.ask.on) this.ask.buy(p, m); break;
       case 'tip': if (live && this.ask.on) this.ask.tip(p, m); break;
       case 'rest': if (live && !p.done && this.ask.on) this.ask.rest(p); break; // мяч встал: только в игре с ботами, на сервере это видно по пути мяча
-      case 'emo': if (n - (p.emoAt || 0) > 500) { p.emoAt = n; this.all({ t: 'emo', id, e: Math.round(num(m.e, 0, 7)) }); } break;
+      // Реакции идут пачками: свои игрок видит сразу у себя, остальным пересылаем. Запас 60, пополняется по 40 в секунду: быстрее не стучат и двумя руками
+      case 'emo': { p.emoN = Math.min(60, (p.emoN ?? 60) + (n - (p.emoAt || n)) * .04); p.emoAt = n; const e = (Array.isArray(m.e) ? m.e : [m.e]).slice(0, 12).filter(x => Number.isInteger(x) && x >= 0 && x < 64).slice(0, Math.floor(p.emoN)); if (e.length) { p.emoN -= e.length; this.all({ t: 'emo', id, e }, id); } break; }
       case 'next': if (this.phase === 'res') { p.ready = true; this.sync(); this.check(); } break;
-      case 'again': if (this.phase === 'final' && id === this.host) { this.phase = 'lobby'; this.players = this.players.filter(p => p.on); for (const p of this.players) this.fresh(p); this.onPhase(); this.sync(); } break;
+      // После матча любой может начать ещё раз с теми же настройками или вернуть всех в комнату сменить режим
+      case 'replay': if (this.phase === 'final' && this.players.filter(q => q.on).length > 1) { this.start(); break; } // один: в комнату, ждать друга
+      case 'again': if (this.phase === 'final') { this.cut = null; this.phase = 'lobby'; this.players = this.players.filter(p => p.on); for (const p of this.players) this.fresh(p); this.onPhase(); this.sync(); } break;
     }
   }
 }

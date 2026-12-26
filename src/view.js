@@ -96,7 +96,7 @@ export class View {
     this.adapt(dt); if (!this.hot && this.fx !== this.level) this.commit(); if (this.dirty) this.resize(); if (this.meter) this.count(dt);
     const c = this.cam, h = 2 * 200 * Math.tan(c.fov * Math.PI / 360) * 1.02; this.sky.scale.set(h * c.aspect, h, 1);
     if (this.level === 0 && ++this.fc & 1) this.r.shadowMap.needsUpdate = true; // на слабых тени обновляются через кадр
-    gfx.linear = !!this.comp; if (this.comp) this.comp.render(dt); else this.r.render(this.scene, c);
+    gfx.linear = !!this.comp && !this.flat; if (gfx.linear) this.comp.render(dt); else this.r.render(this.scene, c);
     if ((this.kc = (this.kc || 0) + 1) % 30 === 0) this.keep();
   }
   // Скрытый счётчик: долгое нажатие на строку «Графика» в настройках. Показывает кадры в секунду, худший кадр за 3 секунды и уровень

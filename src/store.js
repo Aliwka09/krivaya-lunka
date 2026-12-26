@@ -1,15 +1,20 @@
 // Профиль игрока: лежит на устройстве, с аккаунтом его держит в порядке src/account.js.
 import { DEF, TABS } from './catalog.js';
+import { TRICKS } from '../shared/ask.js';
 const KEY = 'lunka1', rid = n => { const a = crypto.getRandomValues(new Uint8Array(n)); return [...a].map(x => 'abcdefghijkmnpqrstuvwxyz23456789'[x % 32]).join(''); };
 const START = 50, CAP = 9999999;
-const fresh = () => ({ v: 2, id: rid(20), name: '', coins: START, own: { c: ['smile'], b: ['own', 'blue'], h: ['none', 'party'], t: ['none'] }, look: { ...DEF }, st: { games: 0, wins: 0, aces: 0 }, gift: '', giftN: 0, day: { d: '', deal: [], task: [] }, set: { snd: 1, mus: 1, vib: 1, q: 'auto' }, tut: 0, paid: [] });
+const fresh = () => ({ v: 2, id: rid(20), name: '', coins: START, own: { c: ['smile'], b: ['own', 'blue'], h: ['none', 'party'], t: ['none'] }, look: { ...DEF }, st: { games: 0, wins: 0, aces: 0 }, gift: '', giftN: 0, day: { d: '', deal: [], task: [] }, set: { snd: 1, mus: 1, vib: 1, q: 'auto' }, tut: 0, paid: [], bag: {}, dev: rid(6), bills: [] });
 const obj = o => o && typeof o === 'object' && !Array.isArray(o) ? o : {}, int = (v, hi = CAP) => { v = Math.floor(+v); return v > 0 ? Math.min(hi, v) : 0; }, str = (v, n) => typeof v === 'string' ? v.slice(0, n) : '';
 const item = (k, id) => TABS.find(t => t.k === k)?.items.find(i => i.id === id);
+// Запас пакостей: сколько штук каждой, всегда в одном порядке
+const bagOf = o => { const b = {}; for (const k in TRICKS) { const n = int(obj(o)[k], 99); if (n) b[k] = n; } return b; };
+export const PACK = 5, packPrice = k => TRICKS[k] * 4; // пачка: пять штук по цене четырёх
 // Любой мусор из памяти телефона превращается в рабочий профиль, лишние поля не мешают
 function fix(o) {
   o = obj(o); const f = fresh(), p = { ...f, ...o }; p.v = 2; p.id = typeof o.id === 'string' && /^[a-z0-9]{8,32}$/.test(o.id) ? o.id : f.id; p.name = str(o.name, 12); delete p.code; p.coins = 'coins' in o ? int(o.coins) : START; p.tut = int(o.tut, 99); p.gift = str(o.gift, 12); p.giftN = int(o.giftN, 7);
   p.set = { ...f.set }; for (const k of ['snd', 'mus', 'vib']) if (k in obj(o.set)) p.set[k] = o.set[k] ? 1 : 0; if (['auto', '1', '3'].includes(String(obj(o.set).q))) p.set.q = String(o.set.q);
   p.st = {}; for (const k in f.st) p.st[k] = int(obj(o.st)[k]); p.paid = Array.isArray(o.paid) ? o.paid.filter(x => typeof x === 'string').slice(-20) : [];
+  p.bag = bagOf(o.bag); p.dev = /^[a-z0-9]{6}$/.test(o.dev) ? o.dev : f.dev; p.bills = Array.isArray(o.bills) ? o.bills.filter(x => typeof x === 'string').slice(-60) : [];
   p.own = {}; p.look = {}; for (const t of TABS) { const a = obj(o.own)[t.k]; p.own[t.k] = [...new Set([...f.own[t.k], ...(Array.isArray(a) ? a : [])])].filter(i => item(t.k, i)); const l = obj(o.look)[t.k]; p.look[t.k] = p.own[t.k].includes(l) ? l : f.look[t.k]; }
   const d = obj(o.day); p.day = { d: str(d.d, 12), deal: (Array.isArray(d.deal) ? d.deal : []).filter(x => Array.isArray(x) && item(x[0], x[1]) && x[2] >= 5 && x[2] <= 60).slice(0, 3), task: (Array.isArray(d.task) ? d.task : []).filter(x => TASKS[obj(x).id]).map(x => ({ id: x.id, n: int(x.n, 999), got: x.got ? 1 : 0 })).slice(0, 3) }; return p;
 }
@@ -36,14 +41,15 @@ export const store = {
   get p() { return mem || this.load(); },
   save(quiet) { try { localStorage.setItem(KEY, JSON.stringify(mem)); } catch { } if (!quiet) this.onSave?.(); },
   // То, что принадлежит аккаунту. Ключ устройства, ник и настройки звука сюда не входят
-  snap(o = this.p) { const { v, coins, own, look, st, gift, giftN, tut, paid, day } = o; return JSON.parse(JSON.stringify({ v, coins, own, look, st, gift, giftN, tut, paid, day })); },
+  snap(o = this.p) { const { v, coins, own, look, st, gift, giftN, tut, paid, day } = o; return JSON.parse(JSON.stringify({ v, coins, own, look, st, gift, giftN, tut, paid, day, bag: bagOf(o.bag) })); },
   blank: () => store.snap(fresh()),
   // Подменяет профиль на месте: на него ссылаются экраны
-  put(o) { Object.assign(this.p, fix({ ...o, id: mem.id, name: mem.name, set: mem.set })); this.today(); this.save(1); },
+  put(o) { Object.assign(this.p, fix({ ...o, id: mem.id, name: mem.name, set: mem.set, dev: mem.dev, bills: mem.bills })); this.today(); this.save(1); },
   // Складывает изменения с двух устройств: base это то, что телефон видел на сервере в последний раз
   merge(srv, loc, base) {
     const o = { ...srv, coins: int(srv.coins + loc.coins - base.coins), st: {}, own: {}, look: {}, tut: Math.max(srv.tut, loc.tut), paid: [...new Set([...srv.paid, ...loc.paid])].slice(-20) }, ne = (a, b) => JSON.stringify(a) !== JSON.stringify(b);
     for (const k in loc.st) o.st[k] = int(srv.st[k] + loc.st[k] - base.st[k]); for (const t of TABS) { o.own[t.k] = [...new Set([...srv.own[t.k] || [], ...loc.own[t.k] || []])]; o.look[t.k] = loc.look[t.k] !== base.look[t.k] ? loc.look[t.k] : srv.look[t.k]; }
+    o.bag = {}; for (const k in TRICKS) o.bag[k] = Math.max(0, (srv.bag?.[k] || 0) + (loc.bag?.[k] || 0) - (base.bag?.[k] || 0)); o.bag = bagOf(o.bag);
     if (loc.gift !== base.gift) { o.gift = loc.gift; o.giftN = loc.giftN; }
     if (loc.day.d === srv.day.d) o.day = { ...srv.day, task: srv.day.task.map(t => { const q = loc.day.task.find(x => x.id === t.id); return q ? { id: t.id, n: Math.max(t.n, q.n), got: t.got || q.got } : t; }) }; else if (ne(loc.day, base.day)) o.day = loc.day; return o;
   },
@@ -66,6 +72,10 @@ export const store = {
   claimable() { return this.tasks().filter(t => t.done && !t.got).length; },
   // «Мусабака»: монеты за верные подсказки друзьям
   helped(n) { const c = 10 * int(n, 5); if (c) { mem.coins = int(mem.coins + c); this.save(); } return c; },
+  // Пакости. Чек от сервера оплачивается один раз и только на том телефоне, который покупал. c = 0: ушла штука из запаса
+  bag: k => mem.bag[k] || 0, cheque: () => mem.dev + '.' + rid(8),
+  bill(b, k, c) { if (typeof b !== 'string' || !b.startsWith(this.p.dev + '.') || mem.bills.includes(b)) return false; mem.bills = [...mem.bills, b].slice(-60); if (c) mem.coins = int(mem.coins - int(c, 99)); else mem.bag = bagOf({ ...mem.bag, [k]: this.bag(k) - 1 }); this.save(); return true; },
+  pack(k) { const c = packPrice(k); if (!(mem.coins >= c) || this.bag(k) + PACK > 99) return false; mem.coins -= c; mem.bag = bagOf({ ...mem.bag, [k]: this.bag(k) + PACK }); this.save(); return true; },
   // награда за матч; один матч оплачивается один раз
   reward(match, place, players, holes, aces, bots) {
     match = String(match ?? ''); if (!match || this.p.paid.includes(match)) return null; players = Math.max(1, Math.min(4, int(players, 4))); place = Math.min(players - 1, int(place, 3)); holes = Math.min(9, int(holes, 9)); aces = Math.min(holes, int(aces, 9));

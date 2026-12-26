@@ -39,6 +39,7 @@ SC = {
  'link': ("U.match(1);clk(4500);__g.conn.on({t:'link',up:false})", 300), 'note': ("__g.go('home');__g.ui.note('Не получилось вернуться в комнату')", 300),
  'res': ("U.match(3);clk(4500);U.score([[2],[3],[5],[12]]);U.st({phase:'res',end:Date.now()+9000})", 600),
  'res9': ("U.match(3);clk(4500);const r=__g.conn.room;r.list=[1,2,5,3,4,0,6,7,8];r.i=5;U.score([[2,3,1,4,2,3],[3,3,2,4,2,3],[5,2,2,12,3,4],[12,3,5,4,6,7]]);U.st({phase:'res',end:Date.now()+9000})", 600),
+ 'fincut': ("U.match(1);clk(4500);U.score([[2,3],[3,3]]);__g.conn.room.i=1;U.st(s=>{s.phase='final';s.cut={ids:['bot0'],names:['Константинус'],holes:2};return s})", 3000), 'top': ("__g.go('top')", 600), 'acc': ("__g.go('acc')", 600), 'inv': ("U.lobby(1);document.querySelector('#bInvite').click()", 600),
  'fin': ("U.match(3);clk(4500);U.score([[2,3,1,4,2,3],[3,3,2,4,2,3],[5,2,2,12,3,4],[12,3,5,4,6,7]]);__g.conn.room.i=5;U.st({phase:'final'})", 3000),
  'finl': ("U.match(3);clk(4500);U.score([[12,3,5,4,6,7],[3,3,2,4,2,3],[5,2,2,12,3,4],[2,3,1,4,2,3]]);__g.conn.room.i=5;U.st({phase:'final',host:'bot0'})", 3000),
 }
@@ -57,7 +58,7 @@ if __name__ == '__main__':
             w, h = map(int, z.split('x'))
             for n in names:
                 g = shot.page(b, w, h, dpr=2 if q != '0' else 1.5, q=q, store=STORE); g.evaluate(JS); code, t = SC[n]
-                g.evaluate(f"(()=>{{{code}}})()"); g.evaluate(f"clk({t},20)"); g.wait_for_timeout(700)
+                g.evaluate(f"(()=>{{{code}}})()"); g.evaluate(f"clk({t},20)"); g.wait_for_timeout(700); g.evaluate("clk(60,30);for(let i=0;i<8;i++)clk(250,4)" if n in ("home","homeg","friends","solo","set","shop","lobby1","lobby4","lobby4g","fin","finl") else "0")
                 f = f'{d}/{z}_{n}.png'; g.screenshot(path=f); fs.append(f); g.context.close()
         b.close()
     ar = [Image.open(f).size for f in fs]; sheet(fs, f'{d}/sheet.jpg', H=int(os.environ.get('H', 900)), cols=int(os.environ.get('COLS', 5)))

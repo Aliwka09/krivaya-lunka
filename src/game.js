@@ -77,7 +77,7 @@ export class Game {
       const fp = this.S.players.find(p => p.id === m.from); if (fp) { fp.held = m.held; if (m.jest) fp.jest = true; } if (m.from === me) this.ui.held(m.held);
       for (const id of m.to) { const q = this.balls.get(id); if (q) { q.ef[m.kind] = m.until; q.m.sq = .8; this.fx.burst(q.x, .5, -q.y, 14, ['#fff', '#ffd24a', '#9b6bff'], { s: .07 }); } if (id === me && !this.done) { this.ef[m.kind] = m.until; const b = this.b; if (m.kind === 'freeze') { if (b.z <= 0) b.vx = b.vy = 0; this.aim = null; } if (m.kind === 'kick') { const a = Math.random() * 6.283; P.kick(b, Math.cos(a) * 7, Math.sin(a) * 7); } if (m.kind === 'gust') this.gust(m.a); if (m.kind !== 'magnet' && m.kind !== 'luck') buzz([30, 40, 30]); } }
       sfx(['freeze', 'tomato', 'gust', 'luck'].includes(m.kind) ? m.kind : 'prank'); this.ui.prank(m, this.S, me);
-    } else if (m.t === 'emo') this.ui.emo(m.id, m.e);
+    }
   }
   // Чужой мяч проигрывает записанный путь. Пока сообщение шло, время ушло вперёд: запись догоняет чуть быстрее, без прыжков.
   net(q, m) {

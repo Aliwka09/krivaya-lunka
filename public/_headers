@@ -7,3 +7,9 @@
   Cache-Control: public, max-age=2592000
 /emo/*
   Cache-Control: public, max-age=604800
+/bg/*
+  Cache-Control: public, max-age=604800
+/fx/*
+  Cache-Control: public, max-age=604800
+/ui/*
+  Cache-Control: public, max-age=604800

@@ -1,8 +1,30 @@
 // Все звуки синтезируются на лету, файлов нет.
-let ac, out, mus, on = { snd: 1, mus: 1 }, timer, step = 0, world = 'meadow', noise;
-export function unlock() { if (!ac) { const A = window.AudioContext || window.webkitAudioContext; if (!A) return; ac = new A(); out = ac.createGain(); out.gain.value = .55; const c = ac.createDynamicsCompressor(); out.connect(c); c.connect(ac.destination); mus = ac.createGain(); mus.gain.value = .16; mus.connect(out); const b = noise = ac.createBuffer(1, ac.sampleRate * .6, ac.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; } if (ac.state !== 'running') ac.resume().catch(() => { }); if (!timer) timer = setInterval(music, 260); }
-export const setAudio = s => { on = s; }; export const setWorld = w => { world = w; };
-document.addEventListener('visibilitychange', () => { if (!ac) return; document.hidden ? ac.suspend() : ac.resume().catch(() => { }); });
+let ac, out, mus, on = { snd: 1, mus: 1 }, timer, step = 0, world = 'meadow', noise, hush, lastT = -1, lastN = 0;
+// Айфон: переключатель «без звука» сбоку глушит звук веб-страниц, а после звонка, Siri или другого приложения звук может замолчать навсегда.
+// Поэтому просим режим проигрывателя (старым версиям хватает беззвучной дорожки), а замерший движок собираем заново.
+const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
+function session() {
+  try { if (navigator.audioSession) { if (navigator.audioSession.type !== 'playback') navigator.audioSession.type = 'playback'; return; } } catch { }
+  if (!IOS) return; if (!hush) { const n = 4410, b = new Uint8Array(44 + n), v = new DataView(b.buffer), w = (o, t) => { for (let i = 0; i < t.length; i++) b[o + i] = t.charCodeAt(i); }; w(0, 'RIFF'); v.setUint32(4, 36 + n, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 44100, true); v.setUint32(28, 44100, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); w(36, 'data'); v.setUint32(40, n, true); b.fill(128, 44); hush = new Audio(URL.createObjectURL(new Blob([b], { type: 'audio/wav' }))); hush.loop = true; hush.setAttribute('playsinline', ''); hush.disableRemotePlayback = true; }
+  if (hush.paused) hush.play().catch(() => { });
+}
+function build() {
+  const A = window.AudioContext || window.webkitAudioContext; if (!A) return; try { ac?.close?.().catch?.(() => { }); } catch { } ac = new A(); lastT = -1; for (const k in LAST) delete LAST[k]; out = ac.createGain(); out.gain.value = .55; const c = ac.createDynamicsCompressor(); out.connect(c); c.connect(ac.destination); mus = ac.createGain(); mus.gain.value = .16; mus.connect(out);
+  const b = noise = ac.createBuffer(1, ac.sampleRate * .6, ac.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+}
+// Зовётся на каждое касание: дешёвая проверка, жив ли звук
+export function unlock() {
+  if (!on.snd && !on.mus) return mute(); session(); const n = performance.now(); if (!ac || ac.state === 'closed') build(); if (!ac) return;
+  if (ac.state !== 'running') { ac.resume().catch(() => { }); const was = ac; setTimeout(() => { if (ac === was && !document.hidden && ac.state !== 'running') again = true; }, 600); if (again) { again = false; build(); ac?.resume?.().catch(() => { }); } lastT = -1; }
+  else if (n - lastN > 700) { if (lastT >= 0 && ac.currentTime === lastT) { build(); ac.resume().catch(() => { }); lastT = -1; } else lastT = ac.currentTime; lastN = n; } // «играет», но часы стоят: движок умер
+  if (!timer) timer = setInterval(music, 260);
+}
+let again = false;
+// Всё выключено: не держим звук телефона, пусть играет чужая музыка
+function mute() { hush?.pause(); if (ac?.state === 'running') ac.suspend().catch(() => { }); try { if (navigator.audioSession?.type === 'playback') navigator.audioSession.type = 'auto'; } catch { } }
+export const setAudio = s => { on = s; if (!s.snd && !s.mus) mute(); }; export const setWorld = w => { world = w; };
+export const audioState = () => ac ? ac.state : 'нет';
+document.addEventListener('visibilitychange', () => { lastT = -1; if (document.hidden) hush?.pause(); if (!ac) return; document.hidden || !on.snd && !on.mus ? ac.suspend?.().catch?.(() => { }) : ac.resume().catch(() => { }); });
 function tone(f, d, { type = 'sine', v = .3, to, at = 0, dst = out, a = .004 } = {}) { const t = ac.currentTime + at, o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.setValueAtTime(f, t); if (to) o.frequency.exponentialRampToValueAtTime(to, t + d); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + a); g.gain.exponentialRampToValueAtTime(.0008, t + d); o.connect(g); g.connect(dst); o.start(t); o.stop(t + d + .02); }
 function hiss(d, { f = 1200, to, v = .3, q = 1, type = 'bandpass', at = 0 } = {}) { const t = ac.currentTime + at, s = ac.createBufferSource(), b = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = noise; b.type = type; b.Q.value = q; b.frequency.setValueAtTime(f, t); if (to) b.frequency.exponentialRampToValueAtTime(to, t + d); g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.0008, t + d); s.connect(b); b.connect(g); g.connect(out); s.start(t); s.stop(t + d); }
 const FX = {

@@ -17,6 +17,6 @@ const share = t => { const l = QUIZ.filter(x => x.t === t); return l.filter(x =>
 for (const t of ['hh', 'yn']) ck(share(t) > .4 && share(t) < .6, `перекос ${t}: первый вариант верен в ${(share(t) * 100).toFixed(0)}%`);
 const Q = QUIZ.filter(x => x.t === 'q'), longest = Q.filter(x => x.a.every((a, i) => i === x.c || len(a) < len(x.a[x.c]))).length / Q.length, pos = by(x => x.c, Q);
 ck(longest < .4, `верный слишком часто самый длинный: ${(longest * 100).toFixed(0)}%`); for (let i = 0; i < 4; i++) ck(pos[i] / Q.length > .18, 'перекос места ' + i);
-const d = by(x => x.d); ck(d[1] / QUIZ.length > .3, 'мало лёгких');
+const d = by(x => x.d); ck([1, 2, 3].every(k => d[k] >= 130), 'на каждый уровень нужно не меньше 130');
 console.log('всего', QUIZ.length); for (const c of CATS) console.log(' ', c.n + ':', cat[c.id], JSON.stringify(by(x => 'd' + x.d, QUIZ.filter(x => x.k === c.id)))); console.log('типы', JSON.stringify(by(x => x.t)), 'сложность', JSON.stringify(d)); console.log(`первый вариант верен: халяль/харам ${(share('hh') * 100).toFixed(0)}%, да/нет ${(share('yn') * 100).toFixed(0)}%; верный самый длинный ${(longest * 100).toFixed(0)}% из ${Q.length}`);
 if (bad.length) { console.error(bad.join('\n')); console.error('ошибок', bad.length); } assert(!bad.length); console.log('ok');

@@ -3,7 +3,7 @@ import { Room, JESTS } from '../shared/room.js';
 import { MAPS } from '../shared/maps.js';
 import * as P from '../shared/physics.js';
 import { VER } from '../shared/proto.js';
-import { ASK_MS } from '../shared/ask.js';
+import { ASK_MS, TRICKS } from '../shared/ask.js';
 import { CHARS, BALLS, HATS, TRAILS } from './catalog.js';
 const PLAY_PING = 2500, IDLE_PING = 5000, PONG_WAIT = 3000, WAKE_WAIT = 1500, DIAL_WAIT = 6000, GIVE_UP = 160e3;
 const CODES = { 4001: 'dup', 4003: 'full', 4004: 'none', 4005: 'idle', 4010: 'ver', 4011: 'auth' };
@@ -113,7 +113,7 @@ export class LocalConn {
     // Пауза, звонок или другая вкладка: матч с ботами ждёт, лунка не сгорает
     if (this.stop) { this.hold += gap; return; } if (gap > 400) this.hold += gap - 30; const n = this.now(); R.tick();
     if (R.phase === 'play') {
-      if (this.key !== R.match + R.i) { this.key = R.match + R.i; const m = R.map; this.C = P.compiled(m); this.F = []; this.fg = [P.distFieldGen(this.C, false), P.distFieldGen(this.C, true)]; for (const b of this.bots) Object.assign(b, { ball: P.newBall(m, R.players.find(p => p.id === b.id)?.slot), n: 0, wait: R.t0 + 700 + Math.random() * 1500, plan: null, ef: {}, ec: {}, st: 0, pt: 0, qn: 0, use: R.t0 + (R.set.g === 'chaos' ? 3000 : 5000) + Math.random() * 6000, fun: 0 }); }
+      if (this.key !== R.match + R.i) { this.key = R.match + R.i; const m = R.map; this.C = P.compiled(m); this.F = []; this.fg = [P.distFieldGen(this.C, false), P.distFieldGen(this.C, true)]; for (const b of this.bots) Object.assign(b, { ball: P.newBall(m, R.players.find(p => p.id === b.id)?.slot), n: 0, wait: R.t0 + 700 + Math.random() * 1500, plan: null, ef: {}, ec: {}, st: 0, pt: 0, qn: 0, use: R.t0 + (R.set.g === 'chaos' ? 3000 : 5000) + Math.random() * 6000, fun: 0, hex: R.t0 + 12000 + Math.random() * 22000 }); }
       // Всё раздумье ботов вместе укладывается в 1,2 мс за кадр, поэтому игра не дёргается и на слабом телефоне
       this.till = performance.now() + 1.2; this.left = 24; while (this.fg.length && this.more()) { const r = this.fg[0].next(); if (r.done) { this.F.push(r.value); this.fg.shift(); } }
       const t = this.clk?.(dt, this.key) ?? (n - R.t0) / 1000; if (t > 0) // часы лунки общие с игрой: боты и препятствия идут вместе
@@ -134,19 +134,25 @@ export class LocalConn {
     if (!b.fun) { b.fun = n + 3000 + Math.random() * 9000; b.mood = Math.random() < .6; return; } if (n < b.fun) return; b.fun = n + 9000 + Math.random() * 9000;
     const l = this.room.players.filter(q => q !== p && q.on && !q.done); if (!l.length) return; const to = pick(l).id; if (b.mood && !p.jest) this.room.msg(b.id, { t: 'use', jest: pick(JESTS), to }); else if (p.held.length && Math.random() < .5) this.room.msg(b.id, { t: 'use', slot: 0, to });
   }
+  // Пакости бота: не чаще двух за лунку, чаще тому, кто уже ответил или идёт первым. Цена ботам не важна
+  mean(b, p, n) {
+    if (n < b.hex) return; b.hex = n + 20000 + Math.random() * 25000; if (p.tk > 1 || Math.random() < [.45, .25, .1][this.skill]) return; const buy = (k, to) => this.room.msg(b.id, { t: 'buy', k, to, b: 'bot' + Math.random().toString(36).slice(2, 10) });
+    if (!p.done && !p.sh && Math.random() < .2) return buy('shield'); const l = this.room.players.filter(q => q !== p && q.on && !q.done && q.qz); if (!l.length) return; const hot = l.filter(q => q.qz.s === 'ok'), to = pick(hot.length && Math.random() < .5 ? hot : l), s = to.qz.s;
+    buy(pick(s === 'ok' ? ['ice', 'ice', 'giant', 'cube', 'gust'] : s === 'ask' ? ['sand', 'fog', 'mix', 'heavy'] : Object.keys(TRICKS).filter(k => k !== 'shield')), to.id);
+  }
   // «Мусабака»: бот думает от 3 до 10 с, иногда ошибается, зовёт друзей и сам подсказывает. Возвращает true, если бить ещё нельзя
   think(b, p, n) {
     const R = this.room, z = p.qz, sure = (x, k = 0) => Math.random() < [.55, .74, .9][this.skill] + [0, .08, 0, -.12][R.ask.q(x)?.d || 2] + k, guess = (x, ok) => { const r = R.ask.right(x), l = x.qz.o.map((_, i) => i).filter(i => i !== r && !x.qz.hid.includes(i)); return ok || !l.length ? r : pick(l); };
     for (const x of R.players) { const q = x.qz, k = x.id + ':' + q?.n; if (x === p || q?.s !== 'ask' || !q.ask || b.tk === k) continue; if (b.tw !== k) { b.tw = k; b.ta = n + 2500 + Math.random() * 3500; } else if (n > b.ta) { b.tk = k; if (Math.random() < .85) R.msg(b.id, { t: 'tip', to: x.id, n: q.n, a: guess(x, sure(x, .05)) }); } }
     if (!z || p.done) return true; if (z.s === 'ok') return false; if (z.s !== 'ask' || n < z.from) return true;
-    if (b.qn !== z.n) { b.qn = z.n; b.qa = z.from + 3000 + Math.random() * Math.min(7000, ASK_MS - 5000); b.qh = p.held.includes('friend') && Math.random() < .25 ? z.from + 1500 : 0; b.qu = !b.qh && Math.random() < .2 ? z.from + 1500 : 0; }
+    if (b.qn !== z.n) { b.qn = z.n; b.qa = z.from + 3000 + (z.fog ? 2500 : 0) + Math.random() * Math.min(7000, ASK_MS - 5000); b.qh = p.held.includes('friend') && Math.random() < .25 ? z.from + 1500 : 0; b.qu = !b.qh && Math.random() < .2 ? z.from + 1500 : 0; }
     if (b.qh && n > b.qh) { b.qh = 0; R.msg(b.id, { t: 'aid', k: 'friend', n: z.n }); b.qa = Math.min(z.end - 1500, Math.max(b.qa, n + 7000)); } // ждёт подсказку
     if (b.qu && n > b.qu) { b.qu = 0; const k = p.held.find(k => k === 'half' || k === 'swap'); if (k) { R.msg(b.id, { t: 'aid', k, n: z.n }); return true; } }
-    if (n > b.qa) { const t = z.tips.at(-1), a = t && Math.random() < .75 && !z.hid.includes(t[1]) ? t[1] : guess(p, sure(p, z.hid.length ? .15 : 0)); R.msg(b.id, { t: 'ans', n: z.n, a }); b.wait = n + 700 + Math.random() * 900; }
+    if (n > b.qa) { const t = z.tips.at(-1), a = t && Math.random() < .75 && !z.hid.includes(t[1]) ? t[1] : guess(p, sure(p, (z.hid.length ? .15 : 0) - (z.fog || z.mix ? .12 : 0))); R.msg(b.id, { t: 'ans', n: z.n, a }); b.wait = n + 700 + Math.random() * 900; }
     return true;
   }
   bot(b, t, dt, n) {
-    const p = this.room.players.find(p => p.id === b.id), B = b.ball; if (!p || !B) return; const quiz = this.room.set.g === 'quiz', hold = quiz && this.think(b, p, n); if (p.done) return quiz ? 0 : this.fun(b, p, n); const has = k => b.ef[k] > n; const ec = b.ec ||= {}; for (const k in b.ef) ec[k] = b.ef[k] ? (b.ef[k] - this.room.t0) / 1000 : 0; // подлянки действуют на бота так же, как на человека
+    const p = this.room.players.find(p => p.id === b.id), B = b.ball; if (!p || !B) return; const quiz = this.room.set.g === 'quiz', hold = quiz && this.think(b, p, n); if (quiz) this.mean(b, p, n); if (p.done) return quiz ? 0 : this.fun(b, p, n); const has = k => b.ef[k] > n; const ec = b.ec ||= {}; for (const k in b.ef) ec[k] = b.ef[k] ? (b.ef[k] - this.room.t0) / 1000 : 0; // подлянки действуют на бота так же, как на человека
     b.at = t; if (t - b.st > 1) b.st = t - .1; while (b.st + P.DT <= t && !B.sunk) { b.st += P.DT; b.px = B.x; b.py = B.y; b.pz = B.z; P.drive(B, this.C, b.st, ec, e => { if (e === 'splash' || e === 'ob') b.cut = { t: 0, x: B.x, y: B.y, z: B.z, vx: B.vx, vy: B.vy, vz: B.vz, fall: e === 'ob' }; if (e === 'splash') { if (!quiz) { b.n++; this.room.msg(b.id, { t: 'st', n: b.n }); } b.wait = n + 900; } }); if (B.sunk) break; this.knock(b, ec.freeze > b.st); if (Math.abs(B.x - b.px) + Math.abs(B.y - b.py) > .5) { b.px = B.x; b.py = B.y; } }
     this.C.m.q.forEach((q, i) => { if (B.z < 1 && Math.hypot(B.x - q[0], B.y - q[1]) < B.r + .32 && n >= this.room.boxes[i]) this.room.msg(b.id, { t: 'box', i }); });
     if (B.sunk) { this.room.msg(b.id, { t: 'in', n: Math.max(1, b.n) }); return; }

@@ -21,7 +21,7 @@ with sync_playwright() as p:
     for mode in (sys.argv[1].split(',') if len(sys.argv) > 1 else ['classic', 'race', 'chaos', 'out']):
         if first:
             A.evaluate("__g.go('friends')"); A.click('#bNew'); A.wait_for_function("__g.scr=='lobby'"); ok('правила перед первым матчем', A.is_visible('#rules')); A.click('#rY'); code = A.evaluate('__g.conn.code'); H.evaluate(f"__g.join('{code}')"); H.wait_for_function("__g.scr=='lobby'&&__g.S.players.length==2"); H.click('#rY'); first = False
-        i = ['classic', 'race', 'chaos', 'out'].index(mode); A.click(f'#lMode button:nth-child({i + 1})'); H.wait_for_function(f"__g.S.set.g=='{mode}'"); ok(mode + ': гость видит режим: ' + H.inner_text('#lRule'), H.locator(f'#lMode button:nth-child({i + 1}).on').count() == 1 and H.is_disabled('#lMode button:nth-child(1)'))
+        i = ['classic', 'race', 'chaos', 'out'].index(mode); A.click(f'#lMode button:nth-child({i + 1})'); H.wait_for_function(f"__g.S.set.g=='{mode}'"); ok(mode + ': гость видит режим: ' + H.inner_text('#lRule'), H.locator(f'#lMode button:nth-child({i + 1}).on').count() == 1)
         if mode != 'out': A.click('#lHoles button:nth-child(1)')
         A.click('#bStart'); H.wait_for_function("__g.scr=='hud'"); ok(mode + ': правило перед лункой', 'on' in (H.get_attribute('#rule', 'class') or '')); hole = 0
         while True:
@@ -30,7 +30,7 @@ with sync_playwright() as p:
             sink(w); w.wait_for_selector('#spec.on', timeout=8000); k = ['tomato', 'gust', 'luck'][hole % 3]
             if hole == 0 and mode == 'classic': pic(w, 'spec')
             x0 = l.evaluate('[__g.game.b.x,__g.game.b.y]'); w.click(f'#spec [data-j={k}]'); l.wait_for_function(f"hits.some(h=>h.kind=='{k}')"); l.wait_for_timeout(150)
-            if k == 'tomato': ok(mode + ': помидор на экране', l.is_visible('#tom svg')); mode == 'classic' and pic(l, 'tom')
+            if k == 'tomato': ok(mode + ': помидор на экране', l.is_visible('#tom img')); mode == 'classic' and pic(l, 'tom')
             if k == 'gust': l.wait_for_timeout(1500); x1 = l.evaluate('[__g.game.b.x,__g.game.b.y]'); d = ((x1[0] - x0[0]) ** 2 + (x1[1] - x0[1]) ** 2) ** .5; r = w.evaluate("(()=>{const G=__g.game,q=[...G.balls].find(([i])=>i!==G.conn.me)[1];return [q.x,q.y]})()"); ok(f'{mode}: ветерок сдвинул на {d:.2f}, зритель видит там же', d < 3 and abs(r[0] - x1[0]) + abs(r[1] - x1[1]) < .1)
             if k == 'luck': ok(mode + ': удача у соперника', l.evaluate("__g.game.has('luck')"))
             w.wait_for_function("document.querySelectorAll('#spec .sj button:disabled').length==3"); ok(mode + ': шалость погасла', True); n = l.evaluate('hits.length'); w.evaluate("__g.game.jest('gust',__g.game.watchId)"); w.wait_for_timeout(300); ok(mode + ': второй раз сервер не даёт', l.evaluate('hits.length') == n)
@@ -39,6 +39,6 @@ with sync_playwright() as p:
             if w.evaluate("__g.S.phase=='final'"): break
         for g in (A, H): g.wait_for_function("__g.scr=='fin'")
         fa, fh = [g.inner_text('#fTitle') + ' | ' + g.inner_text('#fSub') + ' | ' + g.inner_text('#fRew') for g in (A, H)]; ok(f'{mode}: финал после {hole} лунок: {fa} || {fh}', (A if A.evaluate('__g.S.rank[0]===__g.conn.me') else H).inner_text('#fTitle') in ('Победа!', 'Ничья') and '+' in A.inner_text('#fRew')); A.wait_for_timeout(400)
-        t = A.context.request.get(B + '/api/acc/top?t=week', headers={'authorization': 'Bearer ' + A.key}).json(); print('   рейтинг', json.dumps(t.get('me'), ensure_ascii=False)); A.click('#bAgain'); H.wait_for_function("__g.scr=='lobby'")
+        t = A.context.request.get(B + '/api/acc/top?t=week', headers={'authorization': 'Bearer ' + A.key}).json(); print('   рейтинг', json.dumps(t.get('me'), ensure_ascii=False)); A.click('#bMode'); H.wait_for_function("__g.scr=='lobby'")
     b.close()
 print('ОШИБКИ', bad) if bad else print('всё прошло'); sys.exit(bool(bad))

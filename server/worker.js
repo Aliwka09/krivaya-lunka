@@ -85,7 +85,7 @@ export class RoomBox extends DurableObject {
   // allowUnconfirmed: иначе исходящие сообщения ждут записи на диск и мячи дёргаются
   save() { this.dirty = false; this.savedAt = Date.now(); this.ctx.storage.put('room', { at: this.savedAt, used: this.used, due: this.due, d: this.room.dump() }, { allowUnconfirmed: true }).catch(() => { }); }
   // Итог матча уходит в рейтинг. Пока не дошёл, лежит вместе с комнатой и отправляется снова; дважды один матч не засчитают
-  finale() { const l = this.room.players.filter(p => !p.bot && !(p.from > this.room.i)), n = Date.now(), pl = this.room.places(l); if (l.length < 2) return; this.due.push({ m: this.room.match, l: l.map((p, i) => ({ id: p.id, place: pl[i], aces: p.best, fin: p.on || (p.off > 0 && n - p.off < 60e3) })) }); this.report(); }
+  finale() { const l = this.room.players.filter(p => !p.bot && !(p.from > this.room.i)), n = Date.now(), pl = this.room.places(l), cut = this.room.cut; if (l.length < 2 || cut && cut.holes < Math.min(2, this.room.list.length)) return; this.due.push({ m: this.room.match, l: l.map((p, i) => ({ id: p.id, place: pl[i], aces: p.best, fin: p.on || (p.off > 0 && n - p.off < 60e3) })) }); this.report(); }
   async report() { if (this.sending || !this.due.length) return; this.sending = true; this.dueAt = Date.now() + 5e3; try { const d = this.due[0]; await accBox(this.env).result(d.m, d.l); this.due.shift(); this.dirty = true; } catch (e) { console.error('rating', e?.message); } this.sending = false; }
   beat() {
     const R = this.room, n = Date.now(); if (!R) return; R.tick(); if (this.due.length && n > this.dueAt) this.report();
@@ -119,6 +119,7 @@ export class RoomBox extends DurableObject {
   }
   handle(b, m) {
     if (b.dead || !this.room || this.socks.get(b.pid) !== b) return;
+    if (m.t === 'gone') { this.drop(b); this.kick(b, 1000, 'gone'); return; } // страницу закрыли или обновляют: может вернуться
     if (m.t === 'bye') { this.drop(b, true); this.kick(b, 1000, 'bye'); return; }
     if (m.t !== 'ping') { this.act = Date.now(); this.dirty = true; }
     if (m.t === 'look') delete m.name; // имя только из аккаунта

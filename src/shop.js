@@ -2,11 +2,13 @@
 import { T, add } from './kit.js';
 import { BallModel } from './chars.js';
 import { $, esc } from './ui.js';
-import { store } from './store.js';
+import { store, PACK, packPrice } from './store.js';
+import { TRICKS } from '../shared/ask.js';
+import { TRK, tico } from './tricks.js';
 import { prepare } from './skins.js';
 import { TABS, RAR, find } from './catalog.js';
 import { sfx, buzz } from './audio.js';
-const coin = '<svg class="ic ic-coin" aria-hidden="true"></svg>', DAY = { k: 'd' };
+const coin = '<svg class="ic ic-coin" aria-hidden="true"></svg>', DAY = { k: 'd' }, HEX = { k: 'p' };
 let X, P, tab = 'd', sel = null, yaw = 0, drag = null, spin = 0, box = null, tt = 0, run = 0, was = 0, timer;
 
 // ---------- миниатюры: рисует тот же рендер, что и игру, в угол холста прямо перед кадром. Второго WebGL нет
@@ -42,7 +44,7 @@ function thumb(k, it) { const key = k + it.id; let c = cache.get(key); if (c) re
 function pump() { if (!queue.length || !st || !ready) return; const e = performance.now() + 7; do { let i = queue.findIndex(q => q[2].isConnected); if (i < 0) i = 0; const [q] = queue.splice(i, 1); if (((q[0] === 'b' || q[0] === 'c') && !prepare(q[1].id, e)) || !shoot(...q)) { queue.unshift(q); return; } q[2].classList.add('in'); } while (queue.length && performance.now() < e); }
 
 // ---------- экран
-const worn = () => sel || { k: tab === 'd' ? 'c' : tab, id: P.look[tab === 'd' ? 'c' : tab] };
+const worn = () => tab === 'p' ? { k: 'p', id: sel?.k === 'p' ? sel.id : 'ice' } : sel || { k: tab === 'd' ? 'c' : tab, id: P.look[tab === 'd' ? 'c' : tab] };
 const price = (k, it) => { const c = store.price(k, it.id); return `${coin}${c}`; };
 function card(k, it) {
   const own = store.owns(k, it.id), on = P.look[k] === it.id, w = worn(), off = own ? 0 : store.off(k, it.id), b = document.createElement('button');
@@ -50,23 +52,32 @@ function card(k, it) {
   b.append(thumb(k, it)); b.insertAdjacentHTML('beforeend', `<b>${esc(it.n)}</b><em>${on ? '<svg class="ic ic-check" aria-hidden="true"></svg>Надето' : own ? 'Есть' : `${off ? `<s>${it.price}</s>` : ''}${price(k, it)}`}</em>${off ? `<i>−${off}%</i>` : ''}`); b.onclick = () => pick(k, it); return b;
 }
 const left = () => { const n = new Date(), e = new Date(n.getFullYear(), n.getMonth(), n.getDate() + 1), m = Math.max(1, Math.ceil((e - n) / 6e4)); return m >= 60 ? `${m / 60 | 0} ч ${m % 60} мин` : `${m} мин`; };
-function tabs() { const t = $('#tabs'); t.innerHTML = ''; for (const q of [DAY, ...TABS]) { const b = document.createElement('button'); if (q === DAY) { b.innerHTML = '<svg class="ic ic-tag" aria-hidden="true"></svg>'; b.setAttribute('aria-label', 'Скидки и задания'); if (store.claimable()) b.classList.add('new'); } else b.textContent = q.n; if (q.k === tab) b.classList.add('on'); b.onclick = () => { sfx('tap'); tab = q.k; sel = null; draw(true); }; t.append(b); } }
+function tabs() { const t = $('#tabs'); t.innerHTML = ''; for (const q of [DAY, ...TABS, HEX]) { const b = document.createElement('button'); if (q === DAY) { b.innerHTML = '<svg class="ic ic-tag" aria-hidden="true"></svg>'; b.setAttribute('aria-label', 'Скидки и задания'); if (store.claimable()) b.classList.add('new'); } else if (q === HEX) { b.innerHTML = tico('ice'); b.setAttribute('aria-label', 'Пакости'); } else b.textContent = q.n; if (q.k === tab) b.classList.add('on'); b.onclick = () => { sfx('tap'); tab = q.k; sel = null; draw(true); }; t.append(b); } }
 function draw(up) {
   const g = $('#grid'), y = up ? 0 : g.scrollTop; tabs(); g.innerHTML = ''; g.className = 'grid' + (tab === 'd' ? ' day' : '');
   if (tab === 'd') {
     const d = store.today(), sec = (h, n) => g.insertAdjacentHTML('beforeend', `<h3>${h}<span>${n}</span></h3>`);
     if (d.deal.length) { sec('Скидки дня', 'ещё ' + left()); for (const [k, id] of d.deal) g.append(card(k, find(k, id))); } sec('Задания дня', d.deal.length ? '' : 'ещё ' + left());
     for (const t of store.tasks()) { const r = document.createElement('div'); r.className = 'task' + (t.got ? ' got' : t.done ? ' done' : ''); r.innerHTML = `<div><b>${t.t}</b><u><i style="width:${t.have / t.n * 100}%"></i></u></div>`; const b = document.createElement(t.done && !t.got ? 'button' : 'span'); b.innerHTML = t.got ? '<svg class="ic ic-check" aria-hidden="true"></svg>' : t.done ? `Забрать ${coin}${t.c}` : `<small>${t.have} из ${t.n}</small>${coin}${t.c}`; if (t.done && !t.got) b.onclick = () => { const c = P.coins, n = store.claim(t.id); if (!n) { draw(); return; } sfx('coin'); buzz(15); count(c); draw(); }; r.append(b); g.append(r); }
+  } else if (tab === 'p') {
+    g.insertAdjacentHTML('beforeend', `<h3>Пакости<span>для «Мусабаки»</span></h3>`);
+    for (const id in TRICKS) { const n = store.bag(id), b = document.createElement('button'); b.className = 'it trp' + (P.coins < packPrice(id) ? ' poor' : '') + (worn().id === id ? ' sel' : ''); b.dataset.id = 'p' + id; b.innerHTML = `${tico(id)}<b>${TRK[id][1]}</b><em>${coin}${packPrice(id)}</em>${n ? `<i>${n} шт</i>` : ''}`; b.onclick = () => { sfx('tap'); sel = { k: 'p', id }; draw(); }; g.append(b); }
+    g.insertAdjacentHTML('beforeend', `<p>В пачке ${PACK} штук по цене четырёх. В игре сначала тратится запас</p>`);
   } else { const t = TABS.find(q => q.k === tab), have = t.items.filter(i => store.owns(tab, i.id)).length; for (const it of t.items) g.append(card(tab, it)); g.insertAdjacentHTML('beforeend', `<p>${have === t.items.length ? 'Собрано всё' : `Собрано ${have} из ${t.items.length}`}</p>`); }
   g.scrollTop = y; bar();
 }
 function bar() {
+  if (tab === 'p') { const { id } = worn(), c = packPrice(id), n = c - P.coins, full = store.bag(id) + PACK > 99, b = $('#sBuy'); $('#sName').textContent = TRK[id][1]; $('#sRar').textContent = TRK[id][2]; $('#sRar').className = 'long'; b.disabled = full; b.className = 'btn ' + (full || n > 0 ? 'cream' : 'red'); b.innerHTML = full ? 'Хватит' : n > 0 ? `Не хватает ${coin}${n}` : `${PACK} штук ${coin}${c}`; b.onclick = () => pack(id); return; }
   const { k, id } = worn(), it = find(k, id), own = store.owns(k, it.id), c = store.price(k, it.id), off = own ? 0 : store.off(k, it.id), b = $('#sBuy'), need = c - P.coins; $('#sName').textContent = it.n; $('#sRar').textContent = RAR[it.rar]; $('#sRar').className = 'r' + it.rar;
   b.className = 'btn ' + (own ? 'cream is' : need > 0 ? 'cream' : 'red'); b.disabled = own; b.innerHTML = own ? '<svg class="ic ic-check" aria-hidden="true"></svg>Надето' : need > 0 ? `Не хватает ${coin}${need}` : `Купить ${off ? `<s>${it.price}</s>` : ''}${coin}${c}`; b.onclick = () => buy(k, it, c);
 }
 function pick(k, it) { sfx('tap'); if (store.owns(k, it.id)) { store.wear(k, it.id); sel = tab === 'd' ? { k, id: it.id } : null; } else sel = { k, id: it.id }; draw(); }
 // счётчик монет докручивается до нового числа
 function count(from) { clearInterval(timer); const to = P.coins, t0 = performance.now(); X.ui.coins(from); timer = setInterval(() => { const q = Math.min(1, (performance.now() - t0) / 600); X.ui.coins(Math.round(from + (to - from) * (1 - (1 - q) ** 3))); if (q >= 1) clearInterval(timer); }, 33); }
+function pack(id) {
+  const c = P.coins, b = $('#sBuy'); if (!store.pack(id)) { sfx('no'); buzz(30); b.classList.remove('no'); void b.offsetWidth; b.classList.add('no'); X.ui.note('Монеты дают за матчи и задания'); return; }
+  count(c); draw(); sfx('coin'); buzz([15, 25]); document.querySelector(`[data-id="p${id}"]`)?.classList.add('pop');
+}
 function buy(k, it, seen) {
   if (store.price(k, it.id) !== seen) { draw(); X.ui.note('Наступил новый день, скидки сменились'); return; }
   const c = P.coins, b = $('#sBuy'); if (!store.buy(k, it, seen)) { sfx('no'); buzz(30); b.classList.remove('no'); void b.offsetWidth; b.classList.add('no'); X.ui.note('Монеты дают за матчи и задания'); return; }
@@ -82,7 +93,7 @@ export function initShop(ctx) {
   return {
     open(t) { if (t) tab = t; stand(); pod.visible = true; sel = null; yaw = 0; spin = 0; box = null; studio(); draw(true); for (const t of TABS) for (const i of t.items) thumb(t.k, i); },
     close() { if (pod) pod.visible = false; box = null; },
-    look: () => sel && find(sel.k, sel.id).id === sel.id ? { ...P.look, [sel.k]: sel.id } : P.look,
+    look: () => sel && sel.k !== 'p' && find(sel.k, sel.id).id === sel.id ? { ...P.look, [sel.k]: sel.id } : P.look,
     // герой встаёт ровно в пустое место над карточками на любом экране
     cam(v) { if (!box) measure(); if (!box) return; const f = 2 * Math.tan(v.fov * Math.PI / 360), A = .44, sa = Math.sin(A), ca = Math.cos(A), D = Math.min(22, Math.max(2.75 * v.h / (Math.max(110, box.height) * f), 2.9 * v.h / (Math.max(120, box.width) * f))), H = D * f, ox = -((box.left + box.width / 2) / v.w - .5) * H * v.w / v.h, oy = -(.5 - (box.top + box.height / 2) / v.h) * H, y = 1.2 + oy * ca, z = .35 - oy * sa; v.aim([ox, y + D * sa, z + D * ca], [ox, y, z]); },
     frame(dt, b) {
