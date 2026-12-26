@@ -1,5 +1,5 @@
 // Правила матча. Один и тот же код работает на сервере Cloudflare и локально (игра с ботами).
-import { MAPS, WORLDS, LIMIT } from './maps.js';
+import { MAPS, WORLDS, LIMIT, NEW } from './maps.js';
 import { MODES, RACE, racing, sum } from './modes.js';
 import { Ask, MAXHELD, QLIMIT, QRUSH, QLAST } from './ask.js';
 export const PRANKS = ['freeze', 'cube', 'reverse', 'giant', 'kick', 'ink', 'magnet'];
@@ -90,8 +90,8 @@ export class Room {
   // Набор лунок: сначала не игранные в прошлых матчах, миры вперемешку, сложность по нарастающей, злая в конце
   pick(n) {
     const sh = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(this.rnd() * (i + 1));[a[i], a[j]] = [a[j], a[i]]; } return a.sort((x, y) => this.seen.indexOf(x.id) - this.seen.indexOf(y.id)); };
-    const mix = this.set.w === 'mix', own = sh(MAPS.filter(m => mix || m.world === this.set.w)), out = [], used = {};
-    const take = (l, k) => { while (k > 0) { const c = l.filter(m => !out.includes(m)); if (!c.length) return; const s = x => (used[x.world] || 0) * 1000 + this.seen.indexOf(x.id); const m = mix ? c.reduce((a, b) => s(b) < s(a) ? b : a) : c[0]; used[m.world] = (used[m.world] || 0) + 1; out.push(m); k--; } };
+    const mix = this.set.w === 'mix', own = sh(MAPS.filter(m => mix || m.world === this.set.w)), out = [], used = {}, fresh = m => m.id >= NEW && !this.seen.includes(m.id); // ещё не виденные новые карты идут первыми, но не больше половины матча
+    const take = (l, k) => { while (k > 0) { const c = l.filter(m => !out.includes(m)); if (!c.length) return; const s = x => (used[x.world] || 0) * 1000 + this.seen.indexOf(x.id) - (fresh(x) && out.filter(fresh).length < n / 2 ? 500 : 0); const m = mix ? c.reduce((a, b) => s(b) < s(a) ? b : a) : c[0]; used[m.world] = (used[m.world] || 0) + 1; out.push(m); k--; } };
     const evil = Math.max(1, Math.floor(n / 4)), easy = Math.min(2, Math.floor(n / 3));
     take(own.filter(m => m.hard === 2), evil); take(own.filter(m => !m.hard), easy); take(own, n - out.length);
     if (out.length < n) take(sh(MAPS), n - out.length); // в мире меньше карт, чем нужно: добираем гостевыми

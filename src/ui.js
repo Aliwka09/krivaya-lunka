@@ -3,6 +3,7 @@ import { SLOT } from './catalog.js';
 import { MAPS, WORLDS } from '../shared/maps.js';
 import { PRANK_MS, JESTS } from '../shared/room.js';
 import { QuizUI } from './quiz.js';
+const NEWS = { gate: ['o-gate', 'Шлагбаум', 'Жди, когда поднимется'], orb: ['o-orb', 'Хоровод', 'Проскочи между шарами'], post: ['o-post', 'Столбики', 'Выезжают из пола по очереди'], disc: ['o-disc', 'Крутящийся пол', 'Уносит мяч по кругу'], hill: ['o-hill', 'Склон', 'Стрелки показывают, куда катится мяч'], grav: ['o-grav', 'Притяжение', 'Тянет мяч к себе, целься чуть мимо'], door: ['door', 'Дверь', 'Пускает только в одну сторону'], cannon: ['o-cannon', 'Пушка', 'Закати мяч, и он улетит в белый круг'] };
 import { MODES, mode, racing, rule, sum } from '../shared/modes.js';
 import { THEME } from './world.js';
 import { sfx } from './audio.js';
@@ -43,13 +44,18 @@ export class UI {
   av(p) { const k = JSON.stringify([p.look, p.slot]), u = this.avs.get(k); if (u === undefined) { this.avs.set(k, ''); this.avq.push([k, p.look, lite(SLOT[p.slot])]); } return `<span class="av" style="--c:${SLOT[p.slot]};--l:${lite(SLOT[p.slot])}" data-av="${esc(k)}">${u ? `<img alt="" src="${u}">` : ''}</span>`; }
   avReady(k, u) { this.avs.set(k, u); for (const e of $$('.av')) if (e.dataset.av === k) e.innerHTML = `<img alt="" src="${u}">`; }
   seg(sel, items, val, fn, dis) { const e = $(sel); e.innerHTML = ''; for (const [v, n] of items) { const b = document.createElement('button'); b.textContent = n; b.className = v === val ? 'on' : ''; b.setAttribute('aria-pressed', v === val); b.disabled = !!dis; b.onclick = () => { sfx('tap'); fn(v); }; e.append(b); } }
-  worlds(sel, val, fn, dis) { this.seg(sel, [['mix', 'Все миры'], ...WORLDS.map(w => [w.id, w.n])], val, fn, dis); $$(sel + ' button').forEach((b, i) => { const t = i ? THEME[WORLDS[i - 1].id] : null, d = document.createElement('i'); if (t) d.style.cssText = `--a:${t.sky[0]};--c:${t.sky[t.sky.length - 1]}`; else b.classList.add('mix'); d.innerHTML = ico('w-' + (i ? WORLDS[i - 1].id : 'mix')); b.prepend(d); }); $(sel).classList.toggle('full', WORLDS.length % 5 === 4); }
+  worlds(sel, val, fn, dis) { this.seg(sel, [['mix', 'Все миры'], ...WORLDS.map(w => [w.id, w.n])], val, fn, dis); $$(sel + ' button').forEach((b, i) => { const t = i ? THEME[WORLDS[i - 1].id] : null, d = document.createElement('i'); if (t) d.style.cssText = `--a:${t.sky[0]};--c:${t.sky[t.sky.length - 1]}`; else b.classList.add('mix'); d.innerHTML = ico('w-' + (i ? WORLDS[i - 1].id : 'mix')); b.prepend(d); if (i && WORLDS[i - 1].fresh) b.insertAdjacentHTML('beforeend', '<u>новое</u>'); }); $(sel).classList.remove('full'); }
   // показывает режим и правило; «На вылет» сам решает, сколько будет лунок
   modes(p, val, players, fn, dis) { this.seg(p + 'Mode', MODES.map(m => [m.id, m.n]), val, fn, dis); $$(p + 'Mode button').forEach((b, i) => { const m = MODES[i]; if (m.ar) { b.classList.add('mq'); b.innerHTML = `${ico('m-' + m.id)}<b>${m.n}</b><small>${m.sub}</small>${ar(m)}`; } else b.insertAdjacentHTML('afterbegin', ico('m-' + m.id)); }); $(p + 'Rule').textContent = rule(val, players); $(p + 'Holes').closest('.fld').hidden = val === 'out' && players > 1; }
   // Уровень вопросов «Мусабаки»: 1, 2, 3 и ассорти (0)
   levels(p, g, val, fn, dis) { $(p + 'Lvl').closest('.fld').hidden = g !== 'quiz'; this.seg(p + 'Lvl', [[1, 'Лёгкий'], [2, 'Средний'], [3, 'Сложный'], [0, 'Ассорти']], val, fn, dis); $$(p + 'Lvl button').forEach((b, i) => b.insertAdjacentHTML('afterbegin', tico(['d-easy', 'd-mid', 'd-hard', 'd-all'][i]))); }
   rule(S, ms) { const e = $('#rule'), n = S.players.length; clearTimeout(this.ru); e.classList.toggle('on', ms > 300); if (!(ms > 300)) return; const md = mode(S.set.g); e.innerHTML = `${ico('m-' + md.id)}<b>${md.n} ${ar(md)}</b><span>${rule(S.set.g, n)}</span>`; this.ru = setTimeout(() => e.classList.remove('on'), ms); }
   // первый матч в жизни: правило в одной картинке
+  // Первая встреча с новым препятствием: коротко, что оно делает. По одному за лунку, пока идёт отсчёт
+  fresh(map, i, ms) {
+    clearTimeout(this.fr); if (ms < 1500) return; let seen = []; try { seen = JSON.parse(localStorage.lunkaSeen || '[]'); } catch { } const o = (map.o || []).find(o => NEWS[o.t] && !seen.includes(o.t)); if (!o) return; const wait = i ? 200 : Math.max(200, ms - 2900);
+    this.fr = setTimeout(() => { try { localStorage.lunkaSeen = JSON.stringify([...seen, o.t]); } catch { } const e = $('#rule'), [ic, n, t] = NEWS[o.t]; clearTimeout(this.ru); e.innerHTML = `${ico(ic)}<b>${n}</b><span>${t}</span>`; e.classList.add('on'); this.ru = setTimeout(() => e.classList.remove('on'), Math.max(1800, ms - wait - 500)); }, wait);
+  }
   rules() { return new Promise(r => { const e = $('#rules'); e.classList.add('on'); $('#rY').onclick = () => { e.classList.remove('on'); sfx('tap'); r(); }; }); }
   tomato() { fx.tomato(); }
   // панель зрителя: чей мяч на экране, одна шалость за лунку. Подлянки из руки летят в того же игрока

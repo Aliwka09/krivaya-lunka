@@ -3,7 +3,7 @@ import sys, os, re, math
 import numpy as np
 from PIL import Image, ImageFilter, ImageDraw, ImageFont
 R = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'); src = sys.argv[1] + '/i'; C, PAD, COLS = 128, 2, 10; BIG = ['yes', 'no', 'm-quiz', 'lantern']; L = 224
-names = 'coin gift bag cup crown flag bot two lock tag gear map pause face check cross copy send eye hand ball q snd mus vib home again freeze cube reverse giant kick ink magnet tomato gust luck m-classic m-race m-chaos m-out m-quiz help-friend help-half help-swap help-time time yes no w-meadow w-lava w-winter w-beach w-candy w-space w-desert w-city w-noor lantern w-mix sand fog mix heavy shield d-easy d-mid d-hard d-all door star'.split()
+names = 'coin gift bag cup crown flag bot two lock tag gear map pause face check cross copy send eye hand ball q snd mus vib home again freeze cube reverse giant kick ink magnet tomato gust luck m-classic m-race m-chaos m-out m-quiz help-friend help-half help-swap help-time time yes no w-meadow w-lava w-winter w-beach w-candy w-space w-desert w-city w-noor lantern w-mix sand fog mix heavy shield d-easy d-mid d-hard d-all door star w-ocean w-park o-gate o-orb o-post o-disc o-hill o-grav o-cannon'.split()
 ALIAS = {'ice': 'freeze'}; names = [n for n in names if os.path.exists(f'{src}/{n}.png') or print('нет', n)]
 def cell(n, S, pad):
     im = Image.open(f'{src}/{n}.png').convert('RGBA'); im = im.crop(im.getchannel('A').point(lambda v: 255 * (v > 90)).getbbox()); w, h = im.size; fill = np.asarray(im.getchannel('A')).mean() / 255

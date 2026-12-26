@@ -23,7 +23,7 @@ export class Game {
     addEventListener('blur', () => this.drop()); document.addEventListener('visibilitychange', () => { if (document.hidden) this.drop(); });
   }
   attach(conn) { this.conn = conn; this.S = null; conn.clk = (dt, k) => { if (!this.on || this.key.replace(':', '') !== k) return null; this.ticked = true; return this.clock(dt, (conn.now() - this.t0) / 1000); }; }
-  detach() { this.stop(); this.pre?.hole.dispose(); this.pre = null; this.conn = null; this.S = null; }
+  detach() { this.stop(); this.v.first = null; this.pre?.hole.dispose(); this.pre = null; this.conn = null; this.S = null; }
   drop() { this.aim = this.panS = this.pz = null; this.pt.clear(); }
   stop() { this.on = this.v.hot = false; this.v.keep(); this.hole?.dispose(); this.hole = null; for (const b of this.balls.values()) b.m.dispose(); this.balls.clear(); this.dots.visible = this.pull.visible = false; this.key = ''; this.drop(); }
   get me() { return this.S?.players.find(p => p.id === this.conn?.me); }
@@ -42,7 +42,7 @@ export class Game {
     const b = this.b = P.newBall(m, this.me?.slot), me = this.me; this.n = 0; if (me?.v && me.n > 0 && !me.done && P.inPoly(this.C.floor, me.v[0], me.v[1])) { this.n = me.n; b.lock = true; if (!this.C.Z.some(z => z.t === 'water' && P.segDist(z.c[0], z.c[1], z.c[2], z.c[3], me.v[0], me.v[1])[0] < z.c[4])) { b.x = b.lx = me.v[0]; b.y = b.ly = me.v[1]; } } // обновили страницу, пока мяч летел над водой: начинаем со старта, иначе он тонул бы без конца
     this.done = false; this.ef = {}; this.ec = {}; this.st = 0; b.rs = 1 + Math.floor(Math.random() * 1e6); this.pl = { raw: [b.x, b.y, 0], n: 0, i: 0 }; this.job = null; this.plAt = 0; for (let k = 0; k < 3; k++) { const w = { ...b }; P.shoot(w, k * 2 + 1, .7); encode(predict(w, this.C, 1, {})); } // разогрев: первый удар считается так же быстро, как остальные
      this.re = null; this.v.fov = 26; this.over = false; this.pan = [0, 0]; this.panAt = 0; this.pb = { x: b.x, y: b.y, z: 0 }; this.bcd = {}; this.asked = {}; this.spec = 0; this.sunkAt = 0; this.cnt = 9; this.lastAlt = false; this.t0 = s.t0;
-    this.T = (this.conn.now() - this.t0) / 1000; this.st = Math.max(0, this.T); this.adt = 1 / 60; for (const p of s.players) { this.ball(p); if (p === me && !me.done) for (const [k, t] of running(p.im, this.conn.now())) { this.ef[k] = t; if (k === 'ink') this.ui.ink(t - this.conn.now()); } } this.cam(1, true); this.v.warm();
+    this.T = (this.conn.now() - this.t0) / 1000; this.st = Math.max(0, this.T); this.adt = 1 / 60; for (const p of s.players) { this.ball(p); if (p === me && !me.done) for (const [k, t] of running(p.im, this.conn.now())) { this.ef[k] = t; if (k === 'ink') this.ui.ink(t - this.conn.now()); } } this.cam(1, true); for (const p of s.players) this.ui.av(p); this.v.warm();
   }
   // Следующую лунку собираем, пока открыта таблица: на старте лунки нет рывка
   prep() {
@@ -175,7 +175,7 @@ export class Game {
       if (this.n >= this.max && P.isStill(b) && !this.done) { this.done = true; this.sunkAt = pn; this.conn.send({ t: 'st', n: this.max, last: 1 }); this.ui.hint('Лимит ударов'); }
       if (b.sunk) this.sunk(); if (!this.on) return;
     }
-    const al = live ? clamp((t - this.st) / P.DT, 0, 1) : 1, fade = Math.exp(-dt * 7);
+    const hl = this.C.hills.length, al = live ? clamp((t - this.st) / P.DT, 0, 1) : 1, fade = Math.exp(-dt * 7);
     this.rolling = false; for (const [id, q] of this.balls) {
       const mine = id === me, bot = mine ? null : this.conn.bot3d?.(id); if (bot) q.s = bot.ball; else if (!mine) this.roll(q, dt);
       const s = mine ? b : q.s, ef = q.ef; let x, y, z, vx = live || !mine ? s.vx : 0, vy = live || !mine ? s.vy : 0;
@@ -191,12 +191,12 @@ export class Game {
       q.x = x; q.y = y; q.z = z; q.vx = vx; q.vy = vy; q.sc = s.r; q.m.mode.cube = ef.cube > now; q.m.mode.freeze = ef.freeze > now; q.m.sq = q.m.sq < .004 ? 0 : Math.min(q.m.sq, SQ); if (!vx && !vy) q.m.sq *= Math.exp(-dt * 9); // от удара шар чуть пружинит, но остаётся шаром, а лёжа круглый
       const dx = x - q.px, dy = y - q.py, sp = Math.hypot(vx, vy); q.px = x; q.py = y; let rs = s; if (!mine && !bot) { rs = q.sp; P.spinView(rs, this.C, x, y, z, vx, vy, dt); } const go = sp > .001 || !mine && !bot; q.m.update(dt, dx / q.sc, dy / q.sc, sp, go ? rs.rx * dt / q.sc : 0, go ? rs.ry * dt / q.sc : 0, go ? (rs.w || 0) * dt / q.sc : 0);
       let sink = 0, sz = q.sc * 1.06; if (q.sa > 0) { if (inn) sink = Math.min(.55, q.sa * q.sa * 6); sz *= Math.max(.001, 1 - Math.max(0, q.sa - .35) * 3); } sz *= pop;
-      const w = q.m.root; w.visible = sz > .01; w.position.set(x, .18 + q.sc * 1.06 + z - sink, -y); w.scale.setScalar(sz); q.rg.position.y = -1 + (.012 - z) / q.sc; q.ring.visible = z > -.05; q.ring.scale.setScalar(1 - clamp(z * .4, 0, .6)); q.ring.material.opacity = mine && this.canShoot() ? .6 + Math.sin(pn / 180) * .35 : .75;
+      const w = q.m.root; w.visible = sz > .01; w.position.set(x, .18 + q.sc * 1.06 + z - sink + (hl ? P.height(this.C, x, y) * Math.max(0, 1 - z * 1.7) : 0), -y); w.scale.setScalar(sz); q.rg.position.y = -1 + (.012 - z) / q.sc; q.ring.visible = z > -.05; q.ring.scale.setScalar(1 - clamp(z * .4, 0, .6)); q.ring.material.opacity = mine && this.canShoot() ? .6 + Math.sin(pn / 180) * .35 : .75;
       const tr = q.trail; if (tr?.col && sp > 1.2 && !sink) { q.tr += dt * Math.min(60, 14 + sp * 4); while (q.tr > 1) { q.tr--; this.fx.emit(x + (Math.random() - .5) * .25, .3 + z + Math.random() * .2, -y + (Math.random() - .5) * .25, { col: tr.col[Math.floor(tr.seq ? pn / 90 : Math.random() * 99) % tr.col.length], s: (.05 + Math.random() * .07) * (tr.s || 1), l: .5 + Math.random() * .4, vy: tr.vy ?? .15, flat: !!tr.flat }); } }
     }
     const he = this.he; he.ball = this.done ? null : b; he.now = pn / 1000; this.hole.update(live ? t - P.DT : t, dt, he); // препятствия рисуются в тот же миг, что и мяч
     if (this.quiz && !this.conn.online && this.ui.quiz.s === 'roll' && !this.done && P.isStill(b) && pn - this.shotAt > 250) { this.shotAt = pn; this.conn.send({ t: 'rest' }); } // по сети сервер сам знает, когда мяч встал
-    if (this.v.calm && pn - (this.primeAt || 0) > 40) { this.primeAt = pn; for (const q of this.balls.values()) if (!q.ready) { q.ready = q.m.prime(); break; } } // пока всё спокойно, готовим куб
+    if (this.v.calm && pn - (this.primeAt || 0) > 40) { this.primeAt = pn; let wait = false; for (const q of this.balls.values()) if (!q.ready) { q.ready = q.m.prime(); wait = true; break; } if (!wait && this.cubed !== this.key) { this.cubed = this.key; this.v.upload([...this.balls.values()].map(q => q.m.root)); } } // пока всё спокойно, готовим куб
     this.drawAim(t); this.fx.update(dt); this.cam(dt); this.v.move(dt, this.k); this.ui.hud(this, now);
   }
   sunk() { this.work(1e3); this.done = true; this.sunkAt = performance.now(); this.drop(); const n = Math.max(1, this.n), h = this.map.h; this.conn.send({ t: 'in', n }); sfx(n === 1 ? 'ace' : 'sunk'); buzz([20, 40, 60]); this.fx.burst(h[0], .3, -h[1], 60, ['#ff5a5f', '#ffc62e', '#3aa0ff', '#9b6bff', '#5cc46a', '#fff'], { flat: 1, s: .1, up: 5, v: 2.6, l: 1.5, g: 6 }); this.ui.sunk(n, this.map.par); if (n <= this.map.par) store.track('par'); if (n < this.map.par) store.track('birdie'); }
@@ -207,13 +207,14 @@ export class Game {
     if (e === 'bump') { sfx('bump'); buzz(12); o.hitT = performance.now() / 1000; m.sq = .6; } else if (e === 'mover') { sfx('mover'); m.sq = .6; if (k > 4) buzz(20); }
     else if (e === 'ob') { sfx('lip'); this.ui.hint(this.quiz ? 'Мимо дорожки. Лови новый вопрос' : 'Мимо дорожки. Бей ещё раз'); }
     else if (e === 'splash') { sfx('splash'); buzz(40); if (!this.quiz) { this.n = Math.min(this.max, this.n + 1); this.conn.send({ t: 'st', n: this.n }); } const c = THEME[this.map.world].liq, p = this.pb; this.fx.burst(p.x, .2, -p.y, 24, [c, '#fff', c], { s: .09, up: 4 }); this.ui.hint(this.quiz ? 'Бульк. Лови новый вопрос' : this.max > MAXSTROKES ? 'Бульк. Давай ещё раз' : 'Бульк. Плюс удар'); } else if (e !== 'sunk') sfx(e, k);
+    if (e === 'cannon') { o.hitT = performance.now() / 1000; buzz(35); m.sq = .7; const a = P.cannonAng(o, this.st); this.fx.burst(o.x + Math.cos(a) * .7, .9, -(o.y + Math.sin(a) * .7), 18, ['#fff', '#ffd24a', '#cfd6e6'], { s: .11, up: 2.4, v: 2.4, l: .7, g: 3 }); } else if (e === 'load') { buzz(12); m.sq = .5; }
     if (e === 'pad' || e === 'portal') { m.sq = .7; this.fx.burst(b.x, .3, -b.y, 10, ['#fff', '#5ff0ff'], { s: .06 }); }
   }
   // Столкновение моего мяча с чужими. По сети его считает тот, кто катится быстрее, второй получает готовый толчок. Боты сами не считают, поэтому за них считаем здесь.
   touch(now) {
-    const b = this.b, s = P.speed(b), net = this.conn.online; if (b.z > .4 || b.sunk || (net && s < .25)) return; const st = this.map.s; if (Math.hypot(b.x - st[0], b.y - st[1]) < 1) return;
+    const b = this.b, s = P.speed(b), net = this.conn.online; if (b.z > .4 || b.sunk || b.can > 0 || (net && s < .25)) return; const st = this.map.s; if (Math.hypot(b.x - st[0], b.y - st[1]) < 1) return;
     for (const [id, q] of this.balls) {
-      if (id === this.conn.me || q.done || q.out || !q.p?.on || !q.seen) continue; const o = q.s, r = b.r + o.r, qx = o.x + q.ox, qy = o.y + q.oy, dx = qx - b.x, dy = qy - b.y; if (dx > r || dx < -r || dy > r || dy < -r || o.z > .4 || o.sunk) continue;
+      if (id === this.conn.me || q.done || q.out || !q.p?.on || !q.seen) continue; const o = q.s, r = b.r + o.r, qx = o.x + q.ox, qy = o.y + q.oy, dx = qx - b.x, dy = qy - b.y; if (dx > r || dx < -r || dy > r || dy < -r || o.z > .4 || o.sunk || o.can > 0) continue;
       const d = Math.hypot(dx, dy); if (d >= r || d < 1e-4 || Math.hypot(qx - st[0], qy - st[1]) < 1) continue; const nx = dx / d, ny = dy / d, vn = (b.vx - o.vx) * nx + (b.vy - o.vy) * ny;
       if (!net && vn < .15 && r - d > .02) { const k = Math.min(.012, r - d - .02); o.x += nx * k; o.y += ny * k; } // мячи не лежат друг в друге: бота мягко отодвигаем
       if (vn < .15 || (net && Math.hypot(o.vx, o.vy) > s)) continue;
@@ -230,7 +231,7 @@ export class Game {
     // траектория: статичная копия карты, без движущихся препятствий и зон
     const ak = this.ak ||= {}; if (ak.a === a.ang && ak.p === a.pow && ak.x === b.x && ak.y === b.y && ak.r === b.r && ak.c === b.cube) return; ak.a = a.ang; ak.p = a.pow; ak.x = b.x; ak.y = b.y; ak.r = b.r; ak.c = b.cube; // палец не двигался: точки уже на месте
     const c = Object.assign(this.pv, b); c.magnet = c.alt = false; P.shoot(c, a.ang, a.pow); const max = 1.6 + a.pow * 3.6; let run = 0, acc = .1, i = 0;
-    for (let k = 0; k < 260 && i < N && run < max && !c.sunk; k++) { const x = c.x, y = c.y; P.step(c, this.CS, t, none, half); const q = Math.hypot(c.x - x, c.y - y); run += q; acc += q; if (acc > .34) { acc = 0; const s = .085 * (1 - .6 * run / max); d.position.set(c.x, .2, -c.y); d.scale.set(s, 1, s); d.rotation.set(0, 0, 0); d.updateMatrix(); this.dots.setMatrixAt(i++, d.matrix); } if (q < 1e-5) break; }
+    for (let k = 0; k < 260 && i < N && run < max && !c.sunk; k++) { const x = c.x, y = c.y; P.step(c, this.CS, t, none, half); const q = Math.hypot(c.x - x, c.y - y); run += q; acc += q; if (acc > .34) { acc = 0; const s = .085 * (1 - .6 * run / max); d.position.set(c.x, .2 + (this.C.hills.length ? P.height(this.C, c.x, c.y) + .02 : 0), -c.y); d.scale.set(s, 1, s); d.rotation.set(0, 0, 0); d.updateMatrix(); this.dots.setMatrixAt(i++, d.matrix); } if (q < 1e-5) break; }
     this.dots.count = i; this.dots.instanceMatrix.needsUpdate = true;
   }
 }

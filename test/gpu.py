@@ -24,13 +24,13 @@ with sync_playwright() as p:
     g.goto(f"http://localhost:{os.environ.get('PORT', '8787')}/?manual&q={Q}"); g.wait_for_function('window.__ready'); cd = c.new_cdp_session(g); cd.send('Performance.enable'); mt = lambda: {m['name']: m['value'] for m in cd.send('Performance.getMetrics')['metrics']}
     tot = [0] * 4; fr = 0; evs = {}; hit = 0
     for i in range(N):
-        mi = [2, 13, 21, 34, 43, 55, 62, 68, 7, 27, 17, 51][i % 12]; o = g.evaluate(RUN, [mi, SEC]); F = o['F']; m = [sum(x[k] for x in F) / max(1, len(F)) for k in range(4)]
+        mi = [94, 83, 90, 91, 100, 94, 75, 55, 13, 21, 34, 43, 62, 68][i % 14]; o = g.evaluate(RUN, [mi, SEC]); F = o['F']; m = [sum(x[k] for x in F) / max(1, len(F)) for k in range(4)]
         for k in range(4): tot[k] += m[k] / N
         print(f"  {o['name'] or '':20s} вызовов {m[0]:5.0f}  треуг. {m[1] / 1e3:6.0f}к | тени: вызовов {m[2]:4.0f} треуг. {m[3] / 1e3:6.0f}к карта {o['sh']} | холст {o['px'] / 1e6:.2f} Мпкс | рывки: " + ('; '.join(f"{t}с {({k: v for k, v in e.items() if v})}" for t, e in o['EV'][:9]) or 'нет') + (f" ... всего {len(o['EV'])}" if len(o['EV']) > 9 else ''))
         fr += len(F); hit += len(o['EV'])
     print(f'СРЕДНЕЕ за кадр: вызовов {tot[0] + tot[2]:.0f}, треугольников {(tot[1] + tot[3]) / 1e3:.0f} тыс. (из них тени {tot[3] / 1e3:.0f} тыс.); кадров с загрузкой или сборкой шейдеров посреди игры: {hit} из {fr}')
     # смена качества посреди лунки: сколько шейдеров собирается заново
-    o = g.evaluate("([f,t])=>{const V=__g.view,S=__gl;G=__g;V.calm=true;const run=()=>{for(let i=0;i<4;i++){window.__o+=1000/60;V.auto=false;V.render(1/60);V.auto=true}};V.auto=true;V.stp=0;V.level=3;V.apply();V.resize();V.warm();run();const a=S.ln;const r=[];for(let s=1;s<6;s++){const b=S.ln;V.setStep(s);run();r.push(S.ln-b)}return r}", [0, 0]); print('Шейдеров собрано заново при шагах автокачества 1..5 посреди лунки:', o)
+    o = g.evaluate("([f,t])=>{const V=__g.view,S=__gl;G=__g;V.calm=true;const run=()=>{for(let i=0;i<4;i++){window.__o+=1000/60;V.auto=false;V.render(1/60);V.auto=true}};V.auto=true;V.stp=0;V.level=3;V.apply();V.resize();V.warm();run();const a=S.ln;const r=[];for(let s=1;s<5;s++){const b=S.ln;V.setStep(s);run();r.push(S.ln-b)}return r}", [0, 0]); print('Шейдеров собрано заново при шагах автокачества 1..5 посреди лунки:', o)
     # мусор и страница: 10 секунд игры без отрисовки
     g.evaluate("()=>{const G=__g;G.solo.g='classic';G.startSolo();for(let i=0;i<330;i++){window.__o+=1000/60;G.step(1/60)}__g.view.r.render=()=>{};if(__g.view.comp)__g.view.comp.render=()=>{};gc()}"); h = g.evaluate('performance.memory.usedJSHeapSize')
     cd.send('HeapProfiler.enable'); cd.send('HeapProfiler.startSampling', {'samplingInterval': 2048, 'includeObjectsCollectedByMajorGC': True, 'includeObjectsCollectedByMinorGC': True}); a = mt()

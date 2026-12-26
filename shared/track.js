@@ -7,7 +7,7 @@ export function predict(b0, C, st, ef, max = 1200) { const g = predictor(b0, C, 
 // То же по частям: p наполняется на ходу, поэтому длинный путь можно считать несколько кадров
 export function* predictor(b0, C, st, ef, max = 1200, p = {}) {
   const b = { ...b0 }, raw = p.raw = new Float32Array((max + 1) * 3), cuts = p.cuts = []; p.n = p.real = 0; p.sunk = false; raw[0] = b.x; raw[1] = b.y; raw[2] = b.z; let n = 0, cut = 0, calm = 0; const ev = e => { if (e === 'splash' || e === 'ob') cut = 2; else if (e === 'portal') cut = 1; };
-  while (n < max && !b.sunk && calm < 60) { cut = 0; st += DT; const x = b.x, y = b.y; drive(b, C, st, ef, ev); n++; raw[n * 3] = b.x; raw[n * 3 + 1] = b.y; raw[n * 3 + 2] = b.z; if (cut) cuts.push([n, cut]); calm = b.z <= 0 && Math.abs(b.x - x) + Math.abs(b.y - y) < 1e-5 ? calm + 1 : 0; p.n = p.real = n; if (n % 40 === 0) yield; }
+  while (n < max && !b.sunk && calm < 60) { cut = 0; st += DT; const x = b.x, y = b.y; drive(b, C, st, ef, ev); n++; raw[n * 3] = b.x; raw[n * 3 + 1] = b.y; raw[n * 3 + 2] = b.z; if (cut) cuts.push([n, cut]); calm = b.z <= 0 && !(b.can > 0) && Math.abs(b.x - x) + Math.abs(b.y - y) < 1e-5 ? calm + 1 : 0; p.n = p.real = n; if (n % 40 === 0) yield; }
   const real = n;
   // в лунку мяч скатывается от края к центру, а не перескакивает
   if (b.sunk && n > 0) { const r = n * 3, hx = b.hx, hy = b.hy, x = raw[r], y = raw[r + 1], G = Math.min(16, max - n); for (let i = 0; i <= G; i++) { const u = G ? i / G : 1; raw[r + i * 3] = hx + (x - hx) * u; raw[r + i * 3 + 1] = hy + (y - hy) * u; raw[r + i * 3 + 2] = 0; } n += G; }

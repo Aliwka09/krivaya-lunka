@@ -60,8 +60,24 @@ export function moverInto(o, t, B) {
       n = cap5(B, n, o.x + u * c - v * s, o.y + u * s + v * c, o.x + u * c - v * s + .001, o.y + u * s + v * c, .2);
     }
   }
+  else if (o.t === 'gate') { // шлагбаум: опущен, поднялся, опущен
+    if (gateUp(o, t) < .5) { const c = Math.cos(rad(o.d - 90)) * o.l, s = Math.sin(rad(o.d - 90)) * o.l; n = cap5(B, n, o.x - c, o.y - s, o.x + c, o.y + s, .13); }
+  } else if (o.t === 'orb') { // хоровод шаров
+    const k = o.n || 3; for (let i = 0; i < k; i++) { const a = rad(o.ph || 0) + o.sp * t + TAU * i / k, x = o.x + Math.cos(a) * o.R, y = o.y + Math.sin(a) * o.R; n = cap5(B, n, x, y, x + .001, y, o.r || .3); }
+  } else if (o.t === 'post') { // ряд столбиков: чётные и нечётные выезжают по очереди
+    const c = Math.cos(rad(o.d - 90)), s = Math.sin(rad(o.d - 90)); for (let i = 0; i < o.n; i++) { if (postUp(o, i, t) < .4) continue; const u = (i - (o.n - 1) / 2) * o.g; n = cap5(B, n, o.x + u * c, o.y + u * s, o.x + u * c + .001, o.y + u * s, .22); }
+  }
   return n;
 }
+const sm = u => u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u), wrap = u => u - Math.floor(u);
+// Доля подъёма 0..1. op: какую часть времени путь открыт
+export const gateUp = (o, t) => { const u = wrap(t / o.T + (o.ph || 0) / 360), k = .3 / o.T, op = o.op || .5; return sm(u / k) * (1 - sm((u - op) / k)); };
+export const postUp = (o, i, t) => { const u = wrap(t / o.T + (o.ph || 0) / 360 + (i % 2) / 2), k = .22 / o.T; return sm(u / k) * (1 - sm((u - .5) / k)); };
+export const cannonAng = (o, t) => rad(o.d) + rad(o.a || 0) * Math.sin(TAU * t / (o.T || 4) + rad(o.ph || 0));
+export const LOAD = .75, CAN_Z = .35; // столько секунд мяч ждёт в пушке; высота дула
+export const cannonFly = o => (o.v || 6.2) * ((o.vz || 4.4) + Math.sqrt((o.vz || 4.4) ** 2 + 2 * G * CAN_Z)) / G;
+// Высота горки (h > 0) или воронки (h < 0) в точке: нужна картинке, а физике хватает уклона
+export function height(C, x, y) { let z = 0; for (let i = 0; i < C.hills.length; i++) { const o = C.hills[i], d = Math.hypot(x - o.x, y - o.y); if (d < o.r) z += o.h * (.5 + .5 * Math.cos(Math.PI * d / o.r)); } return z; }
 function cap5(B, n, a, b, c, d, r) { const i = n * 5; B[i] = a; B[i + 1] = b; B[i + 2] = c; B[i + 3] = d; B[i + 4] = r; return n + 1; }
 const mt = new Float64Array(40);
 export function moverAt(o, t, out = []) { const n = moverInto(o, t, mt); out.length = 0; for (let i = 0; i < n; i++) out.push([...mt.subarray(i * 5, i * 5 + 5)]); return out; }
@@ -73,6 +89,7 @@ function rowsOf(mp) {
   const M = new Map(); for (const poly of mp) for (const ring of poly) for (let i = 0, j = ring.length - 2; i < ring.length - 1; j = i++) { const a = ring[i], b = ring[j]; if (a[1] === b[1]) continue; for (let k = Math.floor(Math.min(a[1], b[1])); k <= Math.floor(Math.max(a[1], b[1])); k++) { let l = M.get(k); if (!l) M.set(k, l = []); l.push(a[0], a[1], b[0], b[1]); } }
   for (const [k, l] of M) M.set(k, Float64Array.from(l)); return M;
 }
+const MOVERS = ['spin', 'slide', 'hammer', 'mill', 'gate', 'orb', 'post'];
 // Разобранные карты общие для игры и ботов: одна и та же лунка не считается дважды
 const READY = new Map(); export function compiled(m) { let C = READY.get(m); if (!C) { C = compile(m); READY.set(m, C); if (READY.size > 4) READY.delete(READY.keys().next().value); } return C; }
 export function compile(m) {
@@ -91,16 +108,18 @@ export function compile(m) {
   }
   const Z = (m.z || []).map(z => ({ ...z }));
   for (const o of O) if (o.t === 'fan') { const c = Math.cos(rad(o.d)), s = Math.sin(rad(o.d)); Z.push({ t: 'wind', c: [o.x + c * .9, o.y + s * .9, o.x + c * o.l, o.y + s * o.l, .8], d: o.d, f: o.f || 3.4 }); }
+  const at = (o, r) => [o.x, o.y, o.x + .001, o.y, r]; // круглые зоны от новых препятствий
+  for (const o of O) { if (o.t === 'disc') Z.push({ t: 'disc', c: at(o, o.r), x: o.x, y: o.y, sp: o.sp }); else if (o.t === 'hill') Z.push({ t: 'hill', c: at(o, o.r), x: o.x, y: o.y, r: o.r, h: o.h }); else if (o.t === 'grav') Z.push({ t: 'grav', c: at(o, o.R), x: o.x, y: o.y, R: o.R, f: o.f || 5 }); }
   for (const z of Z) if (z.d != null) { z.ux = Math.cos(rad(z.d)); z.uy = Math.sin(rad(z.d)); }
   const xs = segs.flatMap(s => [s[0], s[2]]), ys = segs.flatMap(s => [s[1], s[3]]);
-  return { m, w, full, floorV, floor, rows: rowsOf(floor), segs, grid, Z, O, movers: O.filter(o => ['spin', 'slide', 'hammer', 'mill'].includes(o.t)), bumps: O.filter(o => o.t === 'bump'), portals: O.filter(o => o.t === 'portal'),
-    isl: floor.length > 1 && Z.some(z => z.t === 'pad'), box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], fr: m.fr || 1 };
+  return { m, w, full, floorV, floor, rows: rowsOf(floor), segs, grid, Z, O, movers: O.filter(o => MOVERS.includes(o.t)), bumps: O.filter(o => o.t === 'bump' || o.t === 'grav'), hills: O.filter(o => o.t === 'hill'), doors: O.filter(o => o.t === 'door').map(o => ({ ...o, ux: Math.cos(rad(o.d)), uy: Math.sin(rad(o.d)) })), cannons: O.filter(o => o.t === 'cannon'), portals: O.filter(o => o.t === 'portal'),
+    isl: floor.length > 1 && (Z.some(z => z.t === 'pad') || O.some(o => o.t === 'cannon')), box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], fr: m.fr || 1 };
 }
 // у каждого игрока своё место на старте
 export const startPos = (m, slot) => slot == null ? m.s : [m.s[0] + (slot % 2 ? .33 : -.33), m.s[1] + (slot > 1 ? -.36 : .3)];
-export function newBall(m, slot) { const [x, y] = startPos(m, slot); return { x, y, z: 0, vx: 0, vy: 0, vz: 0, r: BR, cube: false, lx: x, ly: y, cd: 0, sunk: false, alt: false, magnet: false, still: 0, roll: 0, tick: 0, lock: false, mcd: 0, rx: 0, ry: 0, w: 0, rim: 0, hops: 0 }; }
+export function newBall(m, slot) { const [x, y] = startPos(m, slot); return { x, y, z: 0, vx: 0, vy: 0, vz: 0, r: BR, cube: false, lx: x, ly: y, cd: 0, sunk: false, alt: false, magnet: false, still: 0, roll: 0, tick: 0, lock: false, mcd: 0, rx: 0, ry: 0, w: 0, rim: 0, hops: 0, can: 0, ci: 0 }; }
 export const speed = b => Math.sqrt(b.vx * b.vx + b.vy * b.vy);
-export const isStill = b => b.z <= 0 && !b.sunk && b.still > .12;
+export const isStill = b => b.z <= 0 && !b.sunk && b.still > .12 && !(b.can > 0);
 // ---- Качение. Мяч хранит не только скорость (vx, vy), но и вращение: rx, ry это скорость, с которой он катился бы без скольжения,
 // w вращение вокруг вертикали (боковая закрутка). Пока v и r не совпали, мяч проскальзывает, и трение их сводит:
 // у сплошного шара на каждые 2 части потерянной скорости вращение набирает 5.
@@ -171,7 +190,7 @@ function air(b, C, ev, rnd) {
 function movers(b, C, t, ev) {
   let any = false; const dt = DT;
   for (let k = 0; k < C.movers.length; k++) {
-    const o = C.movers[k], R = o.t === 'spin' ? o.l + .14 : o.t === 'slide' ? Math.abs(o.dx) + Math.abs(o.dy) + o.l + .24 : 3.2; if (Math.abs(b.x - o.x) > R + b.r + .1 || Math.abs(b.y - o.y) > R + b.r + .1) continue;
+    const o = C.movers[k], R = o.t === 'spin' ? o.l + .14 : o.t === 'gate' ? o.l + .14 : o.t === 'orb' ? o.R + (o.r || .3) : o.t === 'post' ? o.n * o.g / 2 + .22 : o.t === 'slide' ? Math.abs(o.dx) + Math.abs(o.dy) + o.l + .24 : 3.2; if (Math.abs(b.x - o.x) > R + b.r + .1 || Math.abs(b.y - o.y) > R + b.r + .1) continue;
     const n = moverInto(o, t, m0); if (!n) continue; const same = moverInto(o, t - dt, m1) === n;
     for (let i = 0; i < n * 5; i += 5) {
       const r = m0[i + 4] + b.r, dd = sd2(m0[i], m0[i + 1], m0[i + 2], m0[i + 3], b.x, b.y); if (dd >= r * r || dd < 1e-12) continue;
@@ -212,6 +231,7 @@ export function drive(b, C, t, ef, ev = none) {
 }
 export function step(b, C, t, ev = none, rnd = Math.random) {
   if (b.sunk) return;
+  if (b.can > 0) { const o = C.cannons[b.ci]; if (o) { loaded(b, o, t, ev); return; } b.can = 0; }
   const dt = DT, ground = b.z <= 0 && b.vz <= 0;
   let a = 1.6 * C.fr, k = .43, ax = 0, ay = 0, grip = GRIP, ice = false;
   if (b.cd > 0) b.cd -= dt; b.mcd = b.mcd > 0 ? b.mcd - dt : 0;
@@ -219,11 +239,14 @@ export function step(b, C, t, ev = none, rnd = Math.random) {
   for (let i = 0; i < C.Z.length; i++) {
     const z = C.Z[i], c = z.c, dd = sd2(c[0], c[1], c[2], c[3], b.x, b.y); if (dd > c[4] * c[4]) continue;
     if (z.t === 'wind') { if (b.z < 1.5) { ax += z.ux * z.f; ay += z.uy * z.f; } continue; }
+    if (z.t === 'grav') { if (b.z < 1.2) { const d = Math.sqrt(dd) || 1, f = z.f * (1 - d / z.R) + z.f * .15; ax += (z.x - b.x) / d * f; ay += (z.y - b.y) / d * f; } continue; }
     if (!ground) { if (z.t === 'sand') grip = GRIP_SAND; else if (z.t === 'ice') grip = GRIP_ICE; continue; }
     if (z.t === 'sand') { a = 8; k = 1.6; grip = GRIP_SAND; ice = false; }
     else if (z.t === 'ice') { a = .2; k = .09; grip = GRIP_ICE; ice = true; }
     else if (z.t === 'boost') { if (b.vx * z.ux + b.vy * z.uy < 11) { ax += z.ux * 34; ay += z.uy * 34; } }
     else if (z.t === 'belt') { const sp = z.f || 2.2; let px = (z.ux * sp - b.vx) * 5, py = (z.uy * sp - b.vy) * 5; const pl = Math.hypot(px, py); if (pl > 5) { px *= 5 / pl; py *= 5 / pl; } ax += px; ay += py; a = 0; k = 0; }
+    else if (z.t === 'hill') { const d = Math.sqrt(dd); if (d > 1e-4) { const f = G * 5 / 7 * z.h * Math.PI / (2 * z.r) * Math.sin(Math.PI * d / z.r); ax += (b.x - z.x) / d * f; ay += (b.y - z.y) / d * f; } }
+    else if (z.t === 'disc') { let px = (-z.sp * (b.y - z.y) - b.vx) * 4, py = (z.sp * (b.x - z.x) - b.vy) * 4; const pl = Math.hypot(px, py); if (pl > 5) { px *= 5 / pl; py *= 5 / pl; } ax += px; ay += py; a = 0; k = 0; }
     else if (z.t === 'pad') { if (b.cd <= 0) { const s = Math.max(PAD_V, Math.min(speed(b), 7)); b.vx = b.rx = z.ux * s; b.vy = b.ry = z.uy * s; b.rim = 0; b.vz = PAD_VZ; b.z = .01; b.cd = .4; ev('pad', 1); } }
     else if (z.t === 'water' && Math.sqrt(dd) < c[4] - .1) { ev('splash', 1); respawn(b); return; }
   }
@@ -265,16 +288,27 @@ export function step(b, C, t, ev = none, rnd = Math.random) {
   let on = false; if (b.z < WALL_H) on = walls(b, C, ev, rnd); else if (!C.isl) air(b, C, ev, rnd);
   if (b.z < .7) {
     let moved = false;
-    for (let i = 0; i < C.bumps.length; i++) { const o = C.bumps[i], r = (o.r || .42) + b.r, dx = b.x - o.x, dy = b.y - o.y, d = Math.hypot(dx, dy); if (d < r && d > 1e-6) { const out = Math.min(r - d, Math.max(.07, speed(b) * dt + .01)); b.x += dx / d * out; b.y += dy / d * out; hit(b, dx / d, dy / d, 0, 0, .9, b.roll < 7 ? 5 : Math.max(1, 12 - b.roll)); /* после 7 с бампер устаёт: вечных рикошетов не бывает */ if (b.mcd <= 0) { b.mcd = .06; ev('bump', 5, o); } moved = true; } }
+    for (let i = 0; i < C.bumps.length; i++) { const o = C.bumps[i], r = (o.r || .42) + b.r, dx = b.x - o.x, dy = b.y - o.y, d = Math.hypot(dx, dy); if (d < r && d > 1e-6) { const out = Math.min(r - d, Math.max(.07, speed(b) * dt + .01)); b.x += dx / d * out; b.y += dy / d * out; if (o.t === 'grav') { const f = hit(b, dx / d, dy / d, 0, 0, .55); if (f > .5) ev('wall', f); continue; } hit(b, dx / d, dy / d, 0, 0, .9, b.roll < 7 ? 5 : Math.max(1, 12 - b.roll)); /* после 7 с бампер устаёт: вечных рикошетов не бывает */ if (b.mcd <= 0) { b.mcd = .06; ev('bump', 5, o); } moved = true; } }
     if (C.movers.length && movers(b, C, t, ev)) { if (b.z < WALL_H) { on = walls(b, C, ev, rnd) || on; squeeze(b, C, t); } } else if (moved && b.z < WALL_H) on = walls(b, C, ev, rnd) || on;
   }
   s = speed(b); if (s > 15) { b.vx *= 15 / s; b.vy *= 15 / s; }
+  if (C.doors.length && b.z < .7) doors(b, C, ev);
   if (C.portals.length && b.z < .3) portals(b, C, ev);
+  if (C.cannons.length && b.z < .2 && b.cd <= 0 && !b.sunk) for (let i = 0; i < C.cannons.length; i++) { const o = C.cannons[i]; if ((b.x - o.x) ** 2 + (b.y - o.y) ** 2 < .16 + (b.r - BR)) { b.can = LOAD; b.ci = i; b.z = b.vz = b.vx = b.vy = b.rx = b.ry = b.w = b.rim = 0; b.still = 0; ev('load', 1, o); return; } }
   if (!isFinite(b.x + b.y + b.vx + b.vy)) { respawn(b); return; }
   b.tick = (b.tick || 0) + 1;
   if (on) b.lost = false; else if (b.z < WALL_H && (b.lost || b.tick % 4 === 0)) { b.lost = !inside(C, b.x, b.y); if (b.lost && (C.isl || !pullIn(b, C))) { ev('ob', 1); b.lost = false; respawn(b); return; } }
   s = speed(b); b.still = b.z <= 0 && s < .12 ? b.still + dt : 0; b.roll += dt;
   if (b.still > .12) { b.lx = b.x; b.ly = b.y; b.hops = 0; } // сюда вернётся, если пнут или столкнут в воду
+}
+// Мяч в пушке: ждёт, пока догорит фитиль, и вылетает туда, куда дуло смотрит в этот миг
+function loaded(b, o, t, ev) {
+  b.x += (o.x - b.x) * .06; b.y += (o.y - b.y) * .06; b.vx = b.vy = b.vz = 0; b.still = 0; b.tick = (b.tick || 0) + 1; b.can -= DT; b.z = CAN_Z * (1 - Math.max(0, b.can) / LOAD); if (b.can > 0) return;
+  const a = cannonAng(o, t), v = o.v || 6.2; b.can = 0; b.x = o.x; b.y = o.y; b.vx = b.rx = Math.cos(a) * v; b.vy = b.ry = Math.sin(a) * v; b.vz = o.vz || 4.4; b.z = CAN_Z; b.cd = .5; b.roll = 0; ev('cannon', 1, o);
+}
+// Односторонняя дверь: по ходу открывается сама, навстречу как борт
+function doors(b, C, ev) {
+  for (let i = 0; i < C.doors.length; i++) { const o = C.doors[i], x = b.x - o.x, y = b.y - o.y, s = x * o.ux + y * o.uy; if (s <= 0 || s >= b.r || Math.abs(y * o.ux - x * o.uy) > o.l + b.r * .6 || b.vx * o.ux + b.vy * o.uy >= 0) continue; const q = Math.min(b.r - s, .07); b.x += o.ux * q; b.y += o.uy * q; const f = hit(b, o.ux, o.uy, 0, 0, .7); if (f > .5) ev('wall', f); }
 }
 // Больше 4 переносов за один удар не бывает.
 // Портал: после переноса он выключен, пока мяч не отъедет от обоих концов. Иначе остановившийся мяч скачет туда-сюда.
@@ -288,7 +322,7 @@ function portals(b, C, ev) {
   }
   if (!near) b.lock = false;
 }
-export function respawn(b) { b.x = b.lx; b.y = b.ly; b.z = 0; b.vx = b.vy = b.vz = b.rx = b.ry = b.w = b.rim = 0; b.still = 0; b.cd = .2; }
+export function respawn(b) { b.x = b.lx; b.y = b.ly; b.z = 0; b.vx = b.vy = b.vz = b.rx = b.ry = b.w = b.rim = 0; b.still = 0; b.cd = .2; b.can = 0; }
 
 // Свободно ли место для круга радиуса r: внутри пола и не ближе r к борту
 export function clear(C, x, y, r) { const l = C.grid.get(Math.floor(x) * 4096 + Math.floor(y)); if (l) for (let i = 0; i < l.length; i++) { const q = l[i]; if (sd2(q[0], q[1], q[2], q[3], x, y) < r * r) return false; } return inside(C, x, y); }
@@ -304,11 +338,13 @@ export function* distFieldGen(C, alt = false) {
   const h = alt && C.m.h2 ? C.m.h2 : C.m.h, links = new Map(), link = (to, from, c) => { const k = id(...to); (links.get(k) || links.set(k, []).get(k)).push([id(...from), c]); };
   for (const p of C.portals) { link(p.b, p.a, .5); link(p.a, p.b, .5); }
   for (const z of pads) { const px = (z.c[0] + z.c[2]) / 2, py = (z.c[1] + z.c[3]) / 2; for (const f of [4.2, 5, 5.8]) link([px + z.ux * f, py + z.uy * f], [px, py], 1.5); }
+  for (const o of C.cannons) for (const k of [-1, -.5, 0, .5, 1]) { const a = rad(o.d) + rad(o.a || 0) * k, f = cannonFly(o); for (const e of [0, .8]) link([o.x + Math.cos(a) * (f + e), o.y + Math.sin(a) * (f + e)], [o.x, o.y], 2); }
+  const shut = (k, e) => { if (!C.doors.length) return false; const kx = x0 + k % W * g, ky = y0 + (k / W | 0) * g, ex = x0 + e % W * g, ey = y0 + (e / W | 0) * g; return C.doors.some(o => { const a = (kx - o.x) * o.ux + (ky - o.y) * o.uy, b = (ex - o.x) * o.ux + (ey - o.y) * o.uy; return b > 0 !== a > 0 && a < b && Math.abs((kx - o.x) * o.uy - (ky - o.y) * o.ux) < o.l + .4; }); };
   const bk = []; const push = (k, d) => { if (d < D[k]) { D[k] = d; const q = Math.floor(d / g); (bk[q] ||= []).push(k); } };
   push(id(h[0], h[1]), 0); ok[id(h[0], h[1])] = 1;
   for (let q = 0; q < bk.length; q++) { if (q % 12 === 11) yield; for (let n = 0; bk[q] && n < bk[q].length; n++) {
     const k = bk[q][n], d = D[k]; if (Math.floor(d / g) < q) continue; const i = k % W, j = (k - i) / W;
-    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if ((a || b) && i + a >= 0 && i + a < W && j + b >= 0 && j + b < H) { const e = k + a + b * W; if (ok[e]) push(e, d + g * (a && b ? 1.414 : 1)); }
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if ((a || b) && i + a >= 0 && i + a < W && j + b >= 0 && j + b < H) { const e = k + a + b * W; if (ok[e] && !shut(k, e)) push(e, d + g * (a && b ? 1.414 : 1)); }
     for (const [e, c] of links.get(k) || []) push(e, d + c);
   } }
   return { at(x, y) { let v = D[id(x, y)]; if (v > 1e8) for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) v = Math.min(v, D[id(x + a * g, y + b * g)] + Math.hypot(a, b) * g); return v; } };

@@ -10,6 +10,7 @@ c s5 3x3 luck,m-classic,m-race,m-chaos,m-out,m-quiz,help-friend,help-half,help-s
 c s6 3x3 help-time,time,yes,no,lantern,sand,fog,heavy,shield i
 c s7 3x3 w-meadow,w-lava,w-winter,w-beach,w-candy,w-space,w-desert,w-city,w-noor i
 c s8 3x3 w-mix,mix,d-easy,d-mid,d-hard,d-all,door,two,star i
+c s9 3x3 w-ocean,w-park,o-gate,o-orb,o-post,o-disc,o-hill,o-grav,o-cannon i
 c e1 3x3 laugh,cool,cry,angry,clown,clap,shock,peace,lol e
 c e2 3x3 fire,think,sleep,hearts,dua,wow,hurry,rage,like e
 c e3 3x3 deal,boom,-,-,-,-,-,-,- e
