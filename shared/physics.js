@@ -60,6 +60,7 @@ export function moverInto(o, t, B) {
       n = cap5(B, n, o.x + u * c - v * s, o.y + u * s + v * c, o.x + u * c - v * s + .001, o.y + u * s + v * c, .2);
     }
   }
+  else if (o.t === 'walk') { const p = walkAt(o, t); n = cap5(B, n, p[0], p[1], p[0] + .001, p[1], o.r || .3); }
   else if (o.t === 'gate') { // шлагбаум: опущен, поднялся, опущен
     if (gateUp(o, t) < .5) { const c = Math.cos(rad(o.d - 90)) * o.l, s = Math.sin(rad(o.d - 90)) * o.l; n = cap5(B, n, o.x - c, o.y - s, o.x + c, o.y + s, .13); }
   } else if (o.t === 'orb') { // хоровод шаров
@@ -73,11 +74,20 @@ const sm = u => u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u), wrap = u => u - M
 // Доля подъёма 0..1. op: какую часть времени путь открыт
 export const gateUp = (o, t) => { const u = wrap(t / o.T + (o.ph || 0) / 360), k = .3 / o.T, op = o.op || .5; return sm(u / k) * (1 - sm((u - op) / k)); };
 export const postUp = (o, i, t) => { const u = wrap(t / o.T + (o.ph || 0) / 360 + (i % 2) / 2), k = .22 / o.T; return sm(u / k) * (1 - sm((u - .5) / k)); };
+// Зверь ходит по дорожке туда и обратно, у концов замедляется. Возвращает [x, y, куда смотрит]
+const WK = [0, 0, 0]; export function walkAt(o, t) {
+  const P = o.pts, u = .5 - .5 * Math.cos(TAU * (t / o.T + (o.ph || 0) / 360)), back = Math.sin(TAU * (t / o.T + (o.ph || 0) / 360)) < 0; let L = 0; for (let i = 1; i < P.length; i++) L += Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); let s = u * L, i = 1; for (; i < P.length - 1; i++) { const d = Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); if (s <= d) break; s -= d; }
+  const a = P[i - 1], b = P[i], d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, k = Math.min(1, s / d); WK[0] = a[0] + (b[0] - a[0]) * k; WK[1] = a[1] + (b[1] - a[1]) * k; WK[2] = Math.atan2(b[1] - a[1], b[0] - a[0]) + (back ? Math.PI : 0); return WK;
+}
+export const tiltAt = (o, t) => Math.sin(TAU * t / o.T + rad(o.ph || 0)); // наклон площадки от -1 до 1
+export const laserOn = (o, t) => wrap(t / o.T + (o.ph || 0) / 360) >= (o.op || .5);
+export const jetOn = (o, t) => wrap(t / o.T + (o.ph || 0) / 360) < (o.op || .4);
+export const pipeOut = (o, t) => Math.floor(t / o.T) % o.outs.length; export const TILT_H = .13; // подъём края качающейся площадки на единицу длины
 export const cannonAng = (o, t) => rad(o.d) + rad(o.a || 0) * Math.sin(TAU * t / (o.T || 4) + rad(o.ph || 0));
 export const LOAD = .75, CAN_Z = .35; // столько секунд мяч ждёт в пушке; высота дула
 export const cannonFly = o => (o.v || 6.2) * ((o.vz || 4.4) + Math.sqrt((o.vz || 4.4) ** 2 + 2 * G * CAN_Z)) / G;
 // Высота горки (h > 0) или воронки (h < 0) в точке: нужна картинке, а физике хватает уклона
-export function height(C, x, y) { let z = 0; for (let i = 0; i < C.hills.length; i++) { const o = C.hills[i], d = Math.hypot(x - o.x, y - o.y); if (d < o.r) z += o.h * (.5 + .5 * Math.cos(Math.PI * d / o.r)); } return z; }
+export function height(C, x, y, t = 0) { let z = 0; for (let i = 0; i < C.tilts.length; i++) { const o = C.tilts[i], c = o.c; if (sd2(c[0], c[1], c[2], c[3], x, y) < c[4] * c[4]) z -= ((x - o.x) * o.ux + (y - o.y) * o.uy) * TILT_H * tiltAt(o, t); } for (let i = 0; i < C.hills.length; i++) { const o = C.hills[i], d = Math.hypot(x - o.x, y - o.y); if (d < o.r) z += o.h * (.5 + .5 * Math.cos(Math.PI * d / o.r)); } return z; }
 function cap5(B, n, a, b, c, d, r) { const i = n * 5; B[i] = a; B[i + 1] = b; B[i + 2] = c; B[i + 3] = d; B[i + 4] = r; return n + 1; }
 const mt = new Float64Array(40);
 export function moverAt(o, t, out = []) { const n = moverInto(o, t, mt); out.length = 0; for (let i = 0; i < n; i++) out.push([...mt.subarray(i * 5, i * 5 + 5)]); return out; }
@@ -89,7 +99,7 @@ function rowsOf(mp) {
   const M = new Map(); for (const poly of mp) for (const ring of poly) for (let i = 0, j = ring.length - 2; i < ring.length - 1; j = i++) { const a = ring[i], b = ring[j]; if (a[1] === b[1]) continue; for (let k = Math.floor(Math.min(a[1], b[1])); k <= Math.floor(Math.max(a[1], b[1])); k++) { let l = M.get(k); if (!l) M.set(k, l = []); l.push(a[0], a[1], b[0], b[1]); } }
   for (const [k, l] of M) M.set(k, Float64Array.from(l)); return M;
 }
-const MOVERS = ['spin', 'slide', 'hammer', 'mill', 'gate', 'orb', 'post'];
+export const MOVERS = ['spin', 'slide', 'hammer', 'mill', 'gate', 'orb', 'post', 'walk'];
 // Разобранные карты общие для игры и ботов: одна и та же лунка не считается дважды
 const READY = new Map(); export function compiled(m) { let C = READY.get(m); if (!C) { C = compile(m); READY.set(m, C); if (READY.size > 4) READY.delete(READY.keys().next().value); } return C; }
 export function compile(m) {
@@ -109,15 +119,15 @@ export function compile(m) {
   const Z = (m.z || []).map(z => ({ ...z }));
   for (const o of O) if (o.t === 'fan') { const c = Math.cos(rad(o.d)), s = Math.sin(rad(o.d)); Z.push({ t: 'wind', c: [o.x + c * .9, o.y + s * .9, o.x + c * o.l, o.y + s * o.l, .8], d: o.d, f: o.f || 3.4 }); }
   const at = (o, r) => [o.x, o.y, o.x + .001, o.y, r]; // круглые зоны от новых препятствий
-  for (const o of O) { if (o.t === 'disc') Z.push({ t: 'disc', c: at(o, o.r), x: o.x, y: o.y, sp: o.sp }); else if (o.t === 'hill') Z.push({ t: 'hill', c: at(o, o.r), x: o.x, y: o.y, r: o.r, h: o.h }); else if (o.t === 'grav') Z.push({ t: 'grav', c: at(o, o.R), x: o.x, y: o.y, R: o.R, f: o.f || 5 }); }
+  for (const o of O) { if (o.t === 'tilt') { const c = Math.cos(rad(o.d)), s = Math.sin(rad(o.d)), k = o.l - o.w; o.c = [o.x - c * k, o.y - s * k, o.x + c * k, o.y + s * k, o.w]; o.ux = c; o.uy = s; Z.push({ t: 'tilt', c: o.c, o }); } else if (o.t === 'jet') Z.push({ t: 'jet', c: at(o, o.r || .5), o }); else if (o.t === 'walk') { const X = o.pts.map(p => p[0]), Y = o.pts.map(p => p[1]); o.x = (Math.min(...X) + Math.max(...X)) / 2; o.y = (Math.min(...Y) + Math.max(...Y)) / 2; o.R = Math.max(...X.map(x => Math.abs(x - o.x)), ...Y.map(y => Math.abs(y - o.y))) + (o.r || .3); } else if (o.t === 'disc') Z.push({ t: 'disc', c: at(o, o.r), x: o.x, y: o.y, sp: o.sp }); else if (o.t === 'hill') Z.push({ t: 'hill', c: at(o, o.r), x: o.x, y: o.y, r: o.r, h: o.h }); else if (o.t === 'grav') Z.push({ t: 'grav', c: at(o, o.R), x: o.x, y: o.y, R: o.R, f: o.f || 5 }); }
   for (const z of Z) if (z.d != null) { z.ux = Math.cos(rad(z.d)); z.uy = Math.sin(rad(z.d)); }
   const xs = segs.flatMap(s => [s[0], s[2]]), ys = segs.flatMap(s => [s[1], s[3]]);
-  return { m, w, full, floorV, floor, rows: rowsOf(floor), segs, grid, Z, O, movers: O.filter(o => MOVERS.includes(o.t)), bumps: O.filter(o => o.t === 'bump' || o.t === 'grav'), hills: O.filter(o => o.t === 'hill'), doors: O.filter(o => o.t === 'door').map(o => ({ ...o, ux: Math.cos(rad(o.d)), uy: Math.sin(rad(o.d)) })), cannons: O.filter(o => o.t === 'cannon'), portals: O.filter(o => o.t === 'portal'),
+  return { m, w, full, floorV, floor, rows: rowsOf(floor), segs, grid, Z, O, movers: O.filter(o => MOVERS.includes(o.t)), bumps: O.filter(o => o.t === 'bump' || o.t === 'grav'), hills: O.filter(o => o.t === 'hill'), doors: O.filter(o => o.t === 'door').map(o => ({ ...o, ux: Math.cos(rad(o.d)), uy: Math.sin(rad(o.d)) })), cannons: O.filter(o => o.t === 'cannon' || o.t === 'pipe'), tilts: O.filter(o => o.t === 'tilt'), lasers: O.filter(o => o.t === 'laser').map(o => ({ ...o, ux: Math.cos(rad(o.d)), uy: Math.sin(rad(o.d)) })), springs: O.filter(o => o.t === 'spring').map(o => { const c = Math.cos(rad(o.d - 90)) * o.l, s = Math.sin(rad(o.d - 90)) * o.l; o.s = [o.x - c, o.y - s, o.x + c, o.y + s]; return o; }), portals: O.filter(o => o.t === 'portal'),
     isl: floor.length > 1 && (Z.some(z => z.t === 'pad') || O.some(o => o.t === 'cannon')), box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], fr: m.fr || 1 };
 }
 // у каждого игрока своё место на старте
 export const startPos = (m, slot) => slot == null ? m.s : [m.s[0] + (slot % 2 ? .33 : -.33), m.s[1] + (slot > 1 ? -.36 : .3)];
-export function newBall(m, slot) { const [x, y] = startPos(m, slot); return { x, y, z: 0, vx: 0, vy: 0, vz: 0, r: BR, cube: false, lx: x, ly: y, cd: 0, sunk: false, alt: false, magnet: false, still: 0, roll: 0, tick: 0, lock: false, mcd: 0, rx: 0, ry: 0, w: 0, rim: 0, hops: 0, can: 0, ci: 0 }; }
+export function newBall(m, slot) { const [x, y] = startPos(m, slot); return { x, y, z: 0, vx: 0, vy: 0, vz: 0, r: BR, cube: false, lx: x, ly: y, cd: 0, sunk: false, alt: false, magnet: false, still: 0, roll: 0, tick: 0, lock: false, mcd: 0, rx: 0, ry: 0, w: 0, rim: 0, hops: 0, can: 0, ci: 0, pv: 0 }; }
 export const speed = b => Math.sqrt(b.vx * b.vx + b.vy * b.vy);
 export const isStill = b => b.z <= 0 && !b.sunk && b.still > .12 && !(b.can > 0);
 // ---- Качение. Мяч хранит не только скорость (vx, vy), но и вращение: rx, ry это скорость, с которой он катился бы без скольжения,
@@ -188,16 +198,17 @@ function air(b, C, ev, rnd) {
 }
 // Движущиеся препятствия. Возвращает true, если мяч сдвинули.
 function movers(b, C, t, ev) {
+  if (b.ghost) return false; // «Насквозь»: проходит сквозь всё, что движется
   let any = false; const dt = DT;
   for (let k = 0; k < C.movers.length; k++) {
-    const o = C.movers[k], R = o.t === 'spin' ? o.l + .14 : o.t === 'gate' ? o.l + .14 : o.t === 'orb' ? o.R + (o.r || .3) : o.t === 'post' ? o.n * o.g / 2 + .22 : o.t === 'slide' ? Math.abs(o.dx) + Math.abs(o.dy) + o.l + .24 : 3.2; if (Math.abs(b.x - o.x) > R + b.r + .1 || Math.abs(b.y - o.y) > R + b.r + .1) continue;
+    const o = C.movers[k], R = o.t === 'spin' ? o.l + .14 : o.t === 'gate' ? o.l + .14 : o.t === 'walk' ? o.R : o.t === 'orb' ? o.R + (o.r || .3) : o.t === 'post' ? o.n * o.g / 2 + .22 : o.t === 'slide' ? Math.abs(o.dx) + Math.abs(o.dy) + o.l + .24 : 3.2; if (Math.abs(b.x - o.x) > R + b.r + .1 || Math.abs(b.y - o.y) > R + b.r + .1) continue;
     const n = moverInto(o, t, m0); if (!n) continue; const same = moverInto(o, t - dt, m1) === n;
     for (let i = 0; i < n * 5; i += 5) {
       const r = m0[i + 4] + b.r, dd = sd2(m0[i], m0[i + 1], m0[i + 2], m0[i + 3], b.x, b.y); if (dd >= r * r || dd < 1e-12) continue;
       const u = SV[0], d = Math.sqrt(dd), p = same ? m1 : m0, px = m0[i] + (m0[i + 2] - m0[i]) * u, py = m0[i + 1] + (m0[i + 3] - m0[i + 1]) * u, qx = p[i] + (p[i + 2] - p[i]) * u, qy = p[i + 1] + (p[i + 3] - p[i + 1]) * u;
       // за один шаг выталкиваем не дальше .07: после заморозки мяч выезжает из препятствия, а не прыгает
       const nx = (b.x - px) / d, ny = (b.y - py) / d, out = Math.min(r - d, .07); b.x += nx * out; b.y += ny * out; any = true;
-      const f = hit(b, nx, ny, (px - qx) / dt, (py - qy) / dt, o.t === 'hammer' ? 1 : .55); if (f > .4 && b.mcd <= 0) { b.mcd = .09; ev('mover', f, o); }
+      const f = hit(b, nx, ny, (px - qx) / dt, (py - qy) / dt, o.t === 'hammer' || o.t === 'walk' ? 1 : .55); if (f > .4 && b.mcd <= 0) { b.mcd = .09; ev('mover', f, o); }
     }
   }
   return any;
@@ -225,7 +236,7 @@ let cur = null; const own = () => { cur.rs = (cur.rs || 7919) * 16807 % 21474836
 // Великан растёт, пока вокруг есть место. В узком проходе он меньше, иначе борта трясли бы его туда-сюда
 export function grow(b, C, big, d) { if (!big || b.z > .1) return b.r + Math.max(-d, Math.min(d, (big ? .5 : BR) - b.r)); if (b.r > BR && !clear(C, b.x, b.y, b.r - .03)) return Math.max(BR, b.r - d); return b.r < .5 && clear(C, b.x, b.y, b.r - .012) ? Math.min(.5, b.r + d) : b.r; }
 export function drive(b, C, t, ef, ev = none) {
-  b.cube = ef.cube > t; b.alt = ef.shift > t; b.magnet = ef.magnet > t;
+  b.cube = ef.cube > t; b.soap = ef.soap > t; b.ghost = ef.ghost > t; b.alt = ef.shift > t; b.magnet = ef.magnet > t;
   if (ef.freeze > t && b.z <= 0) { b.vx = b.vy = b.rx = b.ry = b.w = b.rim = 0; return; } b.r = grow(b, C, ef.giant > t, UP); // во льду не растёт: иначе врос бы в борт
   cur = b; step(b, C, t, ev, own);
 }
@@ -235,12 +246,13 @@ export function step(b, C, t, ev = none, rnd = Math.random) {
   const dt = DT, ground = b.z <= 0 && b.vz <= 0;
   let a = 1.6 * C.fr, k = .43, ax = 0, ay = 0, grip = GRIP, ice = false;
   if (b.cd > 0) b.cd -= dt; b.mcd = b.mcd > 0 ? b.mcd - dt : 0;
-  if (b.cube) { a = 4.6; k = .9; }
+  if (b.cube) { a = 4.6; k = .9; } else if (b.soap) { a *= .4; k = .22; grip = GRIP_ICE; } // мыло: катится вдвое дальше, плохо зацепляется
   // still < .25: успокоившийся у планеты или в центре круга мяч лежит намертво, а не ползёт по волоску
   for (let i = 0; i < C.Z.length; i++) {
     const z = C.Z[i], c = z.c, dd = sd2(c[0], c[1], c[2], c[3], b.x, b.y); if (dd > c[4] * c[4]) continue;
     if (z.t === 'wind') { if (b.z < 1.5) { ax += z.ux * z.f; ay += z.uy * z.f; } continue; }
     if (z.t === 'grav') { if (b.z < 1.2 && b.still < .25) { const d = Math.sqrt(dd) || 1, f = z.f * (1 - d / z.R) + z.f * .15; ax += (z.x - b.x) / d * f; ay += (z.y - b.y) / d * f; } continue; }
+    if (z.t === 'tilt') { if (b.z < .3) { const f = b.still > .25 ? 0 : 4.6 * tiltAt(z.o, t) * (z.o.f || 1) * (b.roll < 5 ? 1 : Math.max(0, 1 - (b.roll - 5) / 2)); /* вечно туда-сюда не катает */ ax += z.o.ux * f; ay += z.o.uy * f; } continue; }
     if (!ground) { if (z.t === 'sand') grip = GRIP_SAND; else if (z.t === 'ice') grip = GRIP_ICE; continue; }
     if (z.t === 'sand') { a = 8; k = 1.6; grip = GRIP_SAND; ice = false; }
     else if (z.t === 'ice') { a = .2; k = .09; grip = GRIP_ICE; ice = true; }
@@ -248,6 +260,7 @@ export function step(b, C, t, ev = none, rnd = Math.random) {
     else if (z.t === 'belt') { const sp = z.f || 2.2; let px = (z.ux * sp - b.vx) * 5, py = (z.uy * sp - b.vy) * 5; const pl = Math.hypot(px, py); if (pl > 5) { px *= 5 / pl; py *= 5 / pl; } ax += px; ay += py; a = 0; k = 0; }
     else if (z.t === 'hill') { const d = Math.sqrt(dd); if (d > 1e-4) { const f = G * 5 / 7 * z.h * Math.PI / (2 * z.r) * Math.sin(Math.PI * d / z.r); ax += (b.x - z.x) / d * f; ay += (b.y - z.y) / d * f; } }
     else if (z.t === 'disc' && b.still < .25) { let px = (-z.sp * (b.y - z.y) - b.vx) * 4, py = (z.sp * (b.x - z.x) - b.vy) * 4; const pl = Math.hypot(px, py); if (pl > 5) { px *= 5 / pl; py *= 5 / pl; } ax += px; ay += py; a = 0; k = 0; }
+    else if (z.t === 'jet') { if (b.cd <= 0 && jetOn(z.o, t)) { const s = speed(b); if (s < 1.6) { const a = rad(z.o.d ?? 90); b.vx = Math.cos(a) * 1.6; b.vy = Math.sin(a) * 1.6; } else if (s > 5) { b.vx *= 5 / s; b.vy *= 5 / s; } b.rx = b.vx; b.ry = b.vy; b.rim = 0; b.vz = 5; b.z = .01; b.cd = .4; ev('jet', 1); } }
     else if (z.t === 'pad') { if (b.cd <= 0) { const s = Math.max(PAD_V, Math.min(speed(b), 7)); b.vx = b.rx = z.ux * s; b.vy = b.ry = z.uy * s; b.rim = 0; b.vz = PAD_VZ; b.z = .01; b.cd = .4; ev('pad', 1); } }
     else if (z.t === 'water' && Math.sqrt(dd) < c[4] - .1) { ev('splash', 1); respawn(b); return; }
   }
@@ -290,12 +303,14 @@ export function step(b, C, t, ev = none, rnd = Math.random) {
   if (b.z < .7) {
     let moved = false;
     for (let i = 0; i < C.bumps.length; i++) { const o = C.bumps[i], r = (o.r || .42) + b.r, dx = b.x - o.x, dy = b.y - o.y, d = Math.hypot(dx, dy); if (d < r && d > 1e-6) { const out = Math.min(r - d, Math.max(.07, speed(b) * dt + .01)); b.x += dx / d * out; b.y += dy / d * out; if (o.t === 'grav') { const f = hit(b, dx / d, dy / d, 0, 0, .55); if (f > .5) ev('wall', f); continue; } hit(b, dx / d, dy / d, 0, 0, .9, b.roll < 7 ? 5 : Math.max(1, 12 - b.roll)); /* после 7 с бампер устаёт: вечных рикошетов не бывает */ if (b.mcd <= 0) { b.mcd = .06; ev('bump', 5, o); } moved = true; } }
+    for (let i = 0; i < C.springs.length; i++) { const o = C.springs[i], s = o.s, r = .17 + b.r, dd = sd2(s[0], s[1], s[2], s[3], b.x, b.y); if (dd >= r * r || dd < 1e-12) continue; const u = SV[0], d = Math.sqrt(dd), nx = (b.x - s[0] - (s[2] - s[0]) * u) / d, ny = (b.y - s[1] - (s[3] - s[1]) * u) / d, out = Math.min(r - d, Math.max(.07, speed(b) * dt + .01)); b.x += nx * out; b.y += ny * out; hit(b, nx, ny, 0, 0, 1, b.roll < 7 ? 6.5 : Math.max(1, 12 - b.roll)); if (b.mcd <= 0) { b.mcd = .06; ev('bump', 5, o); } moved = true; }
     if (C.movers.length && movers(b, C, t, ev)) { if (b.z < WALL_H) { on = walls(b, C, ev, rnd) || on; squeeze(b, C, t); } } else if (moved && b.z < WALL_H) on = walls(b, C, ev, rnd) || on;
   }
   s = speed(b); if (s > 15) { b.vx *= 15 / s; b.vy *= 15 / s; }
   if (C.doors.length && b.z < .7) doors(b, C, ev);
+  if (C.lasers.length && !b.ghost && b.z < .5 && speed(b) > .2) for (let i = 0; i < C.lasers.length; i++) { const o = C.lasers[i], x = b.x - o.x, y = b.y - o.y; if (Math.abs(x * o.ux + y * o.uy) < .06 + b.r * .7 && Math.abs(y * o.ux - x * o.uy) < o.l && laserOn(o, t)) { ev('zap', 1); respawn(b); return; } }
   if (C.portals.length && b.z < .3) portals(b, C, ev);
-  if (C.cannons.length && b.z < .2 && b.cd <= 0 && !b.sunk) for (let i = 0; i < C.cannons.length; i++) { const o = C.cannons[i]; if ((b.x - o.x) ** 2 + (b.y - o.y) ** 2 < .16 + (b.r - BR)) { b.can = LOAD; b.ci = i; b.z = b.vz = b.vx = b.vy = b.rx = b.ry = b.w = b.rim = 0; b.still = 0; ev('load', 1, o); return; } }
+  if (C.cannons.length && b.z < .2 && b.cd <= 0 && !b.sunk) for (let i = 0; i < C.cannons.length; i++) { const o = C.cannons[i]; if ((b.x - o.x) ** 2 + (b.y - o.y) ** 2 < .16 + (b.r - BR)) { b.pv = speed(b); b.can = o.t === 'pipe' ? .45 : LOAD; b.ci = i; b.z = b.vz = b.vx = b.vy = b.rx = b.ry = b.w = b.rim = 0; b.still = 0; ev('load', 1, o); return; } }
   if (!isFinite(b.x + b.y + b.vx + b.vy)) { respawn(b); return; }
   b.tick = (b.tick || 0) + 1;
   if (on) b.lost = false; else if (b.z < WALL_H && (b.lost || b.tick % 4 === 0)) { b.lost = !inside(C, b.x, b.y); if (b.lost && (C.isl || !pullIn(b, C))) { ev('ob', 1); b.lost = false; respawn(b); return; } }
@@ -304,6 +319,10 @@ export function step(b, C, t, ev = none, rnd = Math.random) {
 }
 // Мяч в пушке: ждёт, пока догорит фитиль, и вылетает туда, куда дуло смотрит в этот миг
 function loaded(b, o, t, ev) {
+  if (o.t === 'pipe') { // труба: мяч едет внутри и выскакивает там, где в этот миг горит лампа
+    b.x += (o.x - b.x) * .06; b.y += (o.y - b.y) * .06; b.vx = b.vy = b.vz = 0; b.still = 0; b.tick = (b.tick || 0) + 1; b.can -= DT; if (b.can > 0) return; const q = o.outs[pipeOut(o, t)], a = rad(q[2]), v = Math.max(3.6, Math.min(8, b.pv || 0));
+    b.can = 0; b.x = q[0]; b.y = q[1]; b.vx = b.rx = Math.cos(a) * v; b.vy = b.ry = Math.sin(a) * v; b.z = 0; b.cd = .3; b.roll = 0; ev('portal', 1, o); return;
+  }
   b.x += (o.x - b.x) * .06; b.y += (o.y - b.y) * .06; b.vx = b.vy = b.vz = 0; b.still = 0; b.tick = (b.tick || 0) + 1; b.can -= DT; b.z = CAN_Z * (1 - Math.max(0, b.can) / LOAD); if (b.can > 0) return;
   const a = cannonAng(o, t), v = o.v || 6.2; b.can = 0; b.x = o.x; b.y = o.y; b.vx = b.rx = Math.cos(a) * v; b.vy = b.ry = Math.sin(a) * v; b.vz = o.vz || 4.4; b.z = CAN_Z; b.cd = .5; b.roll = 0; ev('cannon', 1, o);
 }
@@ -339,7 +358,7 @@ export function* distFieldGen(C, alt = false) {
   const h = alt && C.m.h2 ? C.m.h2 : C.m.h, links = new Map(), link = (to, from, c) => { const k = id(...to); (links.get(k) || links.set(k, []).get(k)).push([id(...from), c]); };
   for (const p of C.portals) { link(p.b, p.a, .5); link(p.a, p.b, .5); }
   for (const z of pads) { const px = (z.c[0] + z.c[2]) / 2, py = (z.c[1] + z.c[3]) / 2; for (const f of [4.2, 5, 5.8]) link([px + z.ux * f, py + z.uy * f], [px, py], 1.5); }
-  for (const o of C.cannons) for (const k of [-1, -.5, 0, .5, 1]) { const a = rad(o.d) + rad(o.a || 0) * k, f = cannonFly(o); for (const e of [0, .8]) link([o.x + Math.cos(a) * (f + e), o.y + Math.sin(a) * (f + e)], [o.x, o.y], 2); }
+  for (const o of C.cannons) if (o.t === 'pipe') for (const q of o.outs) link([q[0] + Math.cos(rad(q[2])) * 1.2, q[1] + Math.sin(rad(q[2])) * 1.2], [o.x, o.y], 2); else for (const k of [-1, -.5, 0, .5, 1]) { const a = rad(o.d) + rad(o.a || 0) * k, f = cannonFly(o); for (const e of [0, .8]) link([o.x + Math.cos(a) * (f + e), o.y + Math.sin(a) * (f + e)], [o.x, o.y], 2); }
   const shut = (k, e) => { if (!C.doors.length) return false; const kx = x0 + k % W * g, ky = y0 + (k / W | 0) * g, ex = x0 + e % W * g, ey = y0 + (e / W | 0) * g; return C.doors.some(o => { const a = (kx - o.x) * o.ux + (ky - o.y) * o.uy, b = (ex - o.x) * o.ux + (ey - o.y) * o.uy; return b > 0 !== a > 0 && a < b && Math.abs((kx - o.x) * o.uy - (ky - o.y) * o.ux) < o.l + .4; }); };
   const bk = []; const push = (k, d) => { if (d < D[k]) { D[k] = d; const q = Math.floor(d / g); (bk[q] ||= []).push(k); } };
   push(id(h[0], h[1]), 0); ok[id(h[0], h[1])] = 1;
@@ -355,7 +374,7 @@ export function* planShot(b0, C, F, t, tries = 70, rnd = Math.random) {
   let best = null;
   for (let i = 0; i < tries; i++) {
     let ang, pow; if (i < tries * .65 || !best) { ang = rnd() * TAU; pow = .08 + rnd() * .92; } else { ang = best.ang + (rnd() - .5) * .22; pow = Math.max(.03, Math.min(1, best.pow + (rnd() - .5) * .16)); }
-    const b = { ...b0 }; shoot(b, ang, pow); let pen = 0, n = 0; const ev = e => { if (e === 'splash' || e === 'ob') pen = 1; };
+    const b = { ...b0 }; shoot(b, ang, pow); let pen = 0, n = 0; const ev = e => { if (e === 'splash' || e === 'ob' || e === 'zap') pen = 1; };
     for (; n < 120 * 7 && !pen && !b.sunk; n++) { step(b, C, t + n * DT, ev, rnd); if (b.still > .1) break; if (n % 60 === 59) yield best; } // порциями, чтобы не съедать кадр
     const c = b.sunk ? -2 + n * 1e-4 : pen ? 1e6 : F.at(b.x, b.y);
     if (!best || c < best.c) best = { ang, pow, c, sunk: b.sunk };

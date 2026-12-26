@@ -1,6 +1,7 @@
 // Профиль игрока: лежит на устройстве, с аккаунтом его держит в порядке src/account.js.
 import { DEF, TABS } from './catalog.js';
-import { TRICKS } from '../shared/ask.js';
+import { TRICKS, CN_MAX } from '../shared/ask.js';
+import { qbits, qjoin, qtake } from './qmem.js';
 const KEY = 'lunka1', rid = n => { const a = crypto.getRandomValues(new Uint8Array(n)); return [...a].map(x => 'abcdefghijkmnpqrstuvwxyz23456789'[x % 32]).join(''); };
 const START = 50, CAP = 9999999;
 const fresh = () => ({ v: 2, id: rid(20), name: '', coins: START, own: { c: ['smile'], b: ['own', 'blue'], h: ['none', 'party'], t: ['none'] }, look: { ...DEF }, st: { games: 0, wins: 0, aces: 0 }, gift: '', giftN: 0, day: { d: '', deal: [], task: [] }, set: { snd: 1, mus: 1, vib: 1, q: 'auto' }, tut: 0, paid: [], bag: {}, dev: rid(6), bills: [] });
@@ -12,7 +13,7 @@ export const PACK = 5, packPrice = k => TRICKS[k] * 4; // пачка: пять �
 // Любой мусор из памяти телефона превращается в рабочий профиль, лишние поля не мешают
 function fix(o) {
   o = obj(o); const f = fresh(), p = { ...f, ...o }; p.v = 2; p.id = typeof o.id === 'string' && /^[a-z0-9]{8,32}$/.test(o.id) ? o.id : f.id; p.name = str(o.name, 12); delete p.code; p.coins = 'coins' in o ? int(o.coins) : START; p.tut = int(o.tut, 99); p.gift = str(o.gift, 12); p.giftN = int(o.giftN, 7);
-  p.set = { ...f.set }; for (const k of ['snd', 'mus', 'vib']) if (k in obj(o.set)) p.set[k] = o.set[k] ? 1 : 0; if (['auto', '1', '3'].includes(String(obj(o.set).q))) p.set.q = String(o.set.q);
+  p.set = { ...f.set }; for (const k of ['snd', 'mus', 'vib']) if (k in obj(o.set)) p.set[k] = o.set[k] ? 1 : 0; if (['auto', '1', '2', '3'].includes(String(obj(o.set).q))) p.set.q = String(o.set.q);
   p.st = {}; for (const k in f.st) p.st[k] = int(obj(o.st)[k]); p.paid = Array.isArray(o.paid) ? o.paid.filter(x => typeof x === 'string').slice(-20) : [];
   p.bag = bagOf(o.bag); p.dev = /^[a-z0-9]{6}$/.test(o.dev) ? o.dev : f.dev; p.bills = Array.isArray(o.bills) ? o.bills.filter(x => typeof x === 'string').slice(-60) : [];
   p.own = {}; p.look = {}; for (const t of TABS) { const a = obj(o.own)[t.k]; p.own[t.k] = [...new Set([...f.own[t.k], ...(Array.isArray(a) ? a : [])])].filter(i => item(t.k, i)); const l = obj(o.look)[t.k]; p.look[t.k] = p.own[t.k].includes(l) ? l : f.look[t.k]; }
@@ -41,15 +42,15 @@ export const store = {
   get p() { return mem || this.load(); },
   save(quiet) { try { localStorage.setItem(KEY, JSON.stringify(mem)); } catch { } if (!quiet) this.onSave?.(); },
   // То, что принадлежит аккаунту. Ключ устройства, ник и настройки звука сюда не входят
-  snap(o = this.p) { const { v, coins, own, look, st, gift, giftN, tut, paid, day } = o; return JSON.parse(JSON.stringify({ v, coins, own, look, st, gift, giftN, tut, paid, day, bag: bagOf(o.bag) })); },
+  snap(o = this.p) { const { v, coins, own, look, st, gift, giftN, tut, paid, day } = o; return JSON.parse(JSON.stringify({ v, coins, own, look, st, gift, giftN, tut, paid, day, bag: bagOf(o.bag), q: qbits() })); }, // q: виденные вопросы «Мусабаки»
   blank: () => store.snap(fresh()),
   // Подменяет профиль на месте: на него ссылаются экраны
-  put(o) { Object.assign(this.p, fix({ ...o, id: mem.id, name: mem.name, set: mem.set, dev: mem.dev, bills: mem.bills })); this.today(); this.save(1); },
+  put(o) { qtake(o.q); delete this.p.q; Object.assign(this.p, fix({ ...o, q: undefined, id: mem.id, name: mem.name, set: mem.set, dev: mem.dev, bills: mem.bills })); this.today(); this.save(1); },
   // Складывает изменения с двух устройств: base это то, что телефон видел на сервере в последний раз
   merge(srv, loc, base) {
     const o = { ...srv, coins: int(srv.coins + loc.coins - base.coins), st: {}, own: {}, look: {}, tut: Math.max(srv.tut, loc.tut), paid: [...new Set([...srv.paid, ...loc.paid])].slice(-20) }, ne = (a, b) => JSON.stringify(a) !== JSON.stringify(b);
     for (const k in loc.st) o.st[k] = int(srv.st[k] + loc.st[k] - base.st[k]); for (const t of TABS) { o.own[t.k] = [...new Set([...srv.own[t.k] || [], ...loc.own[t.k] || []])]; o.look[t.k] = loc.look[t.k] !== base.look[t.k] ? loc.look[t.k] : srv.look[t.k]; }
-    o.bag = {}; for (const k in TRICKS) o.bag[k] = Math.max(0, (srv.bag?.[k] || 0) + (loc.bag?.[k] || 0) - (base.bag?.[k] || 0)); o.bag = bagOf(o.bag);
+    o.bag = {}; for (const k in TRICKS) o.bag[k] = Math.max(0, (srv.bag?.[k] || 0) + (loc.bag?.[k] || 0) - (base.bag?.[k] || 0)); o.bag = bagOf(o.bag); o.q = qjoin(srv.q, loc.q);
     if (loc.gift !== base.gift) { o.gift = loc.gift; o.giftN = loc.giftN; }
     if (loc.day.d === srv.day.d) o.day = { ...srv.day, task: srv.day.task.map(t => { const q = loc.day.task.find(x => x.id === t.id); return q ? { id: t.id, n: Math.max(t.n, q.n), got: t.got || q.got } : t; }) }; else if (ne(loc.day, base.day)) o.day = loc.day; return o;
   },
@@ -60,7 +61,7 @@ export const store = {
   off(k, id) { return this.today().deal.find(x => x[0] === k && x[1] === id)?.[2] || 0; },
   price(k, id) { const it = item(k, id); return it ? Math.ceil(it.price * (100 - this.off(k, id)) / 500) * 5 : Infinity; },
   // seen: цена на кнопке. В полночь скидка сгорает, и списать больше показанного нельзя
-  buy(k, it, seen) { const id = it?.id, c = this.price(k, id); if (seen !== undefined && c > seen) return false; if (!item(k, id) || this.owns(k, id) || !(mem.coins >= c)) return false; mem.coins -= c; mem.own[k].push(id); mem.look[k] = id; this.save(); return true; },
+  buy(k, it, seen) { const id = it?.id, c = this.price(k, id); if (seen !== undefined && c > seen) return false; if (!item(k, id) || this.owns(k, id) || !(mem.coins >= c)) return false; mem.coins -= c; mem.own[k].push(id); this.save(); return true; },
   wear(k, id) { if (!this.owns(k, id)) return false; mem.look[k] = id; this.save(); return true; },
   giftReady() { return this.p.gift !== dayKey(); },
   giftNext() { const y = new Date(); y.setDate(y.getDate() - 1); const r = this.giftReady(); return GIFTS[Math.min(7, (r && mem.gift !== dayKey(y) ? 0 : mem.giftN) + 1) - 1]; },
@@ -72,6 +73,8 @@ export const store = {
   claimable() { return this.tasks().filter(t => t.done && !t.got).length; },
   // «Мусабака»: монеты за верные подсказки друзьям
   helped(n) { const c = 10 * int(n, 5); if (c) { mem.coins = int(mem.coins + c); this.save(); } return c; },
+  // «Мусабака»: монеты из кубиков и за серии. Сервер шлёт, сколько набрано за матч, телефон доплачивает разницу: потерянное сообщение ничего не съест
+  found(match, n) { n = int(n, CN_MAX); if (!match || !n) return 0; let o = null; try { o = JSON.parse(localStorage.getItem('lunkaFound')); } catch { } const was = obj(o).m === match ? int(o.n, CN_MAX) : 0, c = n - was; if (c <= 0) return 0; try { localStorage.setItem('lunkaFound', JSON.stringify({ m: match, n })); } catch { return 0; } mem.coins = int(this.p.coins + c); this.save(); return c; },
   // Пакости. Чек от сервера оплачивается один раз и только на том телефоне, который покупал. c = 0: ушла штука из запаса
   bag: k => mem.bag[k] || 0, cheque: () => mem.dev + '.' + rid(8),
   bill(b, k, c) { if (typeof b !== 'string' || !b.startsWith(this.p.dev + '.') || mem.bills.includes(b)) return false; mem.bills = [...mem.bills, b].slice(-60); if (c) mem.coins = int(mem.coins - int(c, 99)); else mem.bag = bagOf({ ...mem.bag, [k]: this.bag(k) - 1 }); this.save(); return true; },

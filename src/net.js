@@ -4,6 +4,7 @@ import { MAPS } from '../shared/maps.js';
 import * as P from '../shared/physics.js';
 import { VER } from '../shared/proto.js';
 import { ASK_MS, TRICKS } from '../shared/ask.js';
+import { qrecent, qsaw } from './qmem.js';
 import { CHARS, BALLS, HATS, TRAILS } from './catalog.js';
 const PLAY_PING = 2500, IDLE_PING = 5000, PONG_WAIT = 3000, WAKE_WAIT = 1500, DIAL_WAIT = 6000, GIVE_UP = 160e3;
 const CODES = { 4001: 'dup', 4003: 'full', 4004: 'none', 4005: 'idle', 4010: 'ver', 4011: 'auth' };
@@ -65,6 +66,7 @@ export class OnlineConn {
       this.ready = true; this.tries = 0; if (!this.up) { this.up = true; this.on({ t: 'link', up: true }); } this.on(m); if (fresh && !this.dead) this.resend(m); return;
     }
     if (m.t === 'quiz' && m.back) this.last = {}; // сервер отказал: после обрыва этот удар не досылаем
+    if (m.t === 'box' && this.last.box) this.last.box = this.last.box.filter(b => b.i !== m.i || m.id !== this.me);
     this.on(m);
   }
   update() { }
@@ -72,12 +74,14 @@ export class OnlineConn {
   send(m) {
     if (this.dead) return; if (this.key && ['p', 'st', 'in', 'box', 'use', 'bump', 'next', 'ans', 'aid', 'tip'].includes(m.t)) m = { ...m, h: this.key };
     if (m.t === 'p' || m.t === 'st' || m.t === 'in' || m.t === 'next' || m.t === 'ans') this.last[m.t] = m; // ждут подтверждения на случай обрыва
+    if (m.t === 'box') this.last.box = [...(this.last.box || []).filter(b => b.i !== m.i), m];
     if (this.ready) { this.raw(m); if ((m.t === 'st' || m.t === 'in') && !this.pingAt) this.ping(); } // ответ на пинг заодно подтверждает удар
   }
   // После возвращения: сервер прислал, что он знает; чего не хватает, досылаем. Повтор безопасен
   resend(S) {
-    const me = S.players.find(p => p.id === this.me), { p, st, in: hit } = this.last; if (!me) return; const quiz = S.set.g === 'quiz'; if (quiz && this.last.ans?.h === this.key && !me.done) this.raw(this.last.ans); if (quiz && st?.h === this.key && !me.done && st.n > me.n) this.raw(st); // сервер сверяет ответ, удар и путь по порядку
+    const me = S.players.find(p => p.id === this.me), { p, st, in: hit, box } = this.last; if (!me) return; const quiz = S.set.g === 'quiz'; if (quiz && this.last.ans?.h === this.key && !me.done) this.raw(this.last.ans); if (quiz && st?.h === this.key && !me.done && st.n > me.n) this.raw(st); // сервер сверяет ответ, удар и путь по порядку
     if (p?.h === this.key && !me.done) this.raw(p);
+    if (!me.done) for (const b of box || []) this.raw(b); // кубик, задетый во время обрыва
     if (!quiz && st?.h === this.key && !me.done && (st.n > me.n || st.last)) this.raw(st);
     if (this.last.next?.h === this.key && S.phase === 'res' && !me.ready) this.raw(this.last.next);
     if (hit?.h === this.key && (!me.done || S.phase === 'res')) this.raw(hit);
@@ -89,15 +93,13 @@ export class OnlineConn {
   }
   close() { this.shut(true); }
 }
-let qseen = null; const Q_KEY = 'lunkaQ'; // недавние вопросы этого телефона, чтобы не повторялись между матчами
-export const qrecent = () => { if (!qseen) try { qseen = JSON.parse(localStorage.getItem(Q_KEY)); } catch { } return qseen = Array.isArray(qseen) ? qseen.filter(x => typeof x === 'string').slice(-200) : []; };
-export const qsaw = id => { if (!id) return; qseen = [...qrecent().filter(x => x !== id), id].slice(-200); try { localStorage.setItem(Q_KEY, JSON.stringify(qseen)); } catch { } };
+export { qrecent, qsaw };
 let seen = []; // недавние карты: в следующем матче с ботами выпадут другие
 const NAMES = ['Тимоха', 'Лаки', 'Бублик', 'Санёк', 'Мира', 'Жорик', 'Айка', 'Пельмень', 'Рокки', 'Дана'], pick = a => a[Math.floor(Math.random() * a.length)];
 export class LocalConn {
   // skill: 0 лёгкий, 1 средний, 2 сильный
   constructor(hello, on, { bots = 1, skill = 1 } = {}) {
-    this.hold = 0; this.stop = false; this.on = on; this.me = 'me'; this.online = false; this.skill = skill; this.q = []; this.bots = []; this.room = new Room({ now: () => this.now(), send: (id, m) => { if (id === 'me') this.q.push(JSON.parse(JSON.stringify(m))); } }); this.room.seen = seen; this.room.trust = true; this.room.ask.recall(qrecent()); this.room.join('me', hello());
+    this.hold = 0; this.stop = false; this.on = on; this.me = 'me'; this.online = false; this.skill = skill; this.q = []; this.bots = []; this.room = new Room({ now: () => this.now(), send: (id, m) => { if (id === 'me') this.q.push(JSON.parse(JSON.stringify(m))); } }); this.room.seen = seen; this.room.trust = true; this.room.join('me', { qs: qrecent(), ...hello() });
     const names = [...NAMES].sort(() => Math.random() - .5), cs = [...CHARS].sort(() => Math.random() - .5); for (let i = 0; i < bots; i++) { const id = 'bot' + i; this.room.join(id, { name: names[i], look: { c: cs[i].id, b: Math.random() < .6 ? 'own' : pick(BALLS).id, h: pick(HATS).id, t: pick(TRAILS).id } }, true); this.bots.push({ id, i }); }
     this.room.botPrank = (id, k, until, a = 0) => { const b = this.bots.find(b => b.id === id); if (!b.ball) return; b.ef[k] = until; if (k === 'kick') { const a = Math.random() * 6.28; P.kick(b.ball, Math.cos(a) * 7, Math.sin(a) * 7); } if (k === 'gust') { P.kick(b.ball, Math.cos(a) * 2.2, Math.sin(a) * 2.2); } if (k === 'tomato') b.wait = Math.max(b.wait, until - 1000); if (k === 'freeze' && b.ball.z <= 0) b.ball.vx = b.ball.vy = 0; };
     this.room.botBump = (id, m) => { const b = this.bots.find(b => b.id === id); if (b.ball && !(b.ef.freeze > this.now())) { P.kick(b.ball, m.vx, m.vy); } };
@@ -147,13 +149,13 @@ export class LocalConn {
     if (!z || p.done) return true; if (z.s === 'ok') return false; if (z.s !== 'ask' || n < z.from) return true;
     if (b.qn !== z.n) { b.qn = z.n; b.qa = z.from + 3000 + (z.fog ? 2500 : 0) + Math.random() * Math.min(7000, ASK_MS - 5000); b.qh = p.held.includes('friend') && Math.random() < .25 ? z.from + 1500 : 0; b.qu = !b.qh && Math.random() < .2 ? z.from + 1500 : 0; }
     if (b.qh && n > b.qh) { b.qh = 0; R.msg(b.id, { t: 'aid', k: 'friend', n: z.n }); b.qa = Math.min(z.end - 1500, Math.max(b.qa, n + 7000)); } // ждёт подсказку
-    if (b.qu && n > b.qu) { b.qu = 0; const k = p.held.find(k => k === 'half' || k === 'swap'); if (k) { R.msg(b.id, { t: 'aid', k, n: z.n }); return true; } }
-    if (n > b.qa) { const t = z.tips.at(-1), a = t && Math.random() < .75 && !z.hid.includes(t[1]) ? t[1] : guess(p, sure(p, (z.hid.length ? .15 : 0) - (z.fog || z.mix ? .12 : 0))); R.msg(b.id, { t: 'ans', n: z.n, a }); b.wait = n + 700 + Math.random() * 900; }
+    if (b.qu && n > b.qu) { b.qu = 0; const k = p.held.find(k => k !== 'friend' && k !== 'time'); if (k) { R.msg(b.id, { t: 'aid', k, n: z.n }); return true; } }
+    if (n > b.qa) { const t = z.tips.at(-1), a = t && Math.random() < .75 && !z.hid.includes(t[1]) ? t[1] : guess(p, sure(p, (z.hid.length ? .15 : 0) + (z.ht ? .2 : 0) - (z.fog || z.mix ? .12 : 0))); R.msg(b.id, { t: 'ans', n: z.n, a }); b.wait = n + 700 + Math.random() * 900; }
     return true;
   }
   bot(b, t, dt, n) {
     const p = this.room.players.find(p => p.id === b.id), B = b.ball; if (!p || !B) return; const quiz = this.room.set.g === 'quiz', hold = quiz && this.think(b, p, n); if (quiz) this.mean(b, p, n); if (p.done) return quiz ? 0 : this.fun(b, p, n); const has = k => b.ef[k] > n; const ec = b.ec ||= {}; for (const k in b.ef) ec[k] = b.ef[k] ? (b.ef[k] - this.room.t0) / 1000 : 0; // подлянки действуют на бота так же, как на человека
-    b.at = t; if (t - b.st > 1) b.st = t - .1; while (b.st + P.DT <= t && !B.sunk) { b.st += P.DT; b.px = B.x; b.py = B.y; b.pz = B.z; P.drive(B, this.C, b.st, ec, e => { if (e === 'splash' || e === 'ob') b.cut = { t: 0, x: B.x, y: B.y, z: B.z, vx: B.vx, vy: B.vy, vz: B.vz, fall: e === 'ob' }; if (e === 'splash') { if (!quiz) { b.n++; this.room.msg(b.id, { t: 'st', n: b.n }); } b.wait = n + 900; } }); if (B.sunk) break; this.knock(b, ec.freeze > b.st); if (Math.abs(B.x - b.px) + Math.abs(B.y - b.py) > .5) { b.px = B.x; b.py = B.y; } }
+    b.at = t; if (t - b.st > 1) b.st = t - .1; while (b.st + P.DT <= t && !B.sunk) { b.st += P.DT; b.px = B.x; b.py = B.y; b.pz = B.z; P.drive(B, this.C, b.st, ec, e => { if (e === 'splash' || e === 'ob' || e === 'zap') b.cut = { t: 0, x: B.x, y: B.y, z: B.z, vx: B.vx, vy: B.vy, vz: B.vz, fall: e === 'ob' }; if (e === 'splash') { if (!quiz) { b.n++; this.room.msg(b.id, { t: 'st', n: b.n }); } b.wait = n + 900; } }); if (B.sunk) break; this.knock(b, ec.freeze > b.st); if (Math.abs(B.x - b.px) + Math.abs(B.y - b.py) > .5) { b.px = B.x; b.py = B.y; } }
     this.C.m.q.forEach((q, i) => { if (B.z < 1 && Math.hypot(B.x - q[0], B.y - q[1]) < B.r + .32 && n >= this.room.boxes[i]) this.room.msg(b.id, { t: 'box', i }); });
     if (B.sunk) { this.room.msg(b.id, { t: 'in', n: Math.max(1, b.n) }); return; }
     if (!quiz && n > b.use && p.held.length) { b.use = n + (this.room.set.g === 'chaos' ? 3500 : 7000) + Math.random() * 9000; const tg = this.room.players.filter(q => q.id !== b.id && q.on && !q.done); if (tg.length) this.room.msg(b.id, { t: 'use', slot: 0, to: pick(tg).id }); }
@@ -162,7 +164,7 @@ export class LocalConn {
     if (b.n >= this.room.max) { this.room.msg(b.id, { t: 'st', n: this.room.max, last: 1 }); return; }
     if (!b.plan) { if (!this.F[B.alt ? 1 : 0]) return; b.plan = P.planShot(B, this.C, this.F[B.alt ? 1 : 0], t + .3, [16, 34, 64][this.skill]); b.from = n; }
     while (!b.shot && this.more()) { const r = b.plan.next(); if (r.done || r.value && n - b.from > 4000) b.shot = r.value; } // слабый телефон не успевает перебрать всё: бьёт лучшим из найденного
-    if (b.shot && n > b.wait && !hold) { b.shotAt = n; const e = [.2, .085, .03][this.skill], s = b.shot; b.shot = null; b.plan = null; b.n++; P.shoot(B, s.ang + (Math.random() - .5) * e + (has('reverse') && Math.random() < .5 ? Math.PI : 0), s.pow * (1 + (Math.random() - .5) * e * 1.6)); this.room.msg(b.id, { t: 'st', n: b.n }); b.wait = n + 900 + Math.random() * 1600; if (has('reverse')) b.ef.reverse = 0; if (has('luck')) { b.ef.luck = 0; b.ef.magnet = n + 5000; } }
+    if (b.shot && n > b.wait && !hold) { b.shotAt = n; const e = [.2, .085, .03][this.skill] * (has('blind') ? 3 : 1) + (has('soap') ? .04 : 0), s = b.shot; if (has('blind')) b.ef.blind = 0; b.shot = null; b.plan = null; b.n++; P.shoot(B, s.ang + (Math.random() - .5) * e + (has('reverse') && Math.random() < .5 ? Math.PI : 0), s.pow * (1 + (Math.random() - .5) * e * 1.6)); this.room.msg(b.id, { t: 'st', n: b.n }); b.wait = n + 900 + Math.random() * 1600; if (has('reverse')) b.ef.reverse = 0; if (has('luck')) { b.ef.luck = 0; b.ef.magnet = n + 5000; } }
   }
 }
 export async function newRoom() { const r = await fetch('/api/new', { method: 'POST' }); if (!r.ok) throw 0; return (await r.json()).code; }

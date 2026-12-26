@@ -12,9 +12,9 @@ const adv=ms=>{for(let k=0;k<ms;k+=20){T+=20;for(let i=tm.length;i--;)if(tm[i][0
 const A=await import('../src/audio.js'); const ok=(n,v)=>{console.log(v?'ok ':'НЕТ',n);if(!v)process.exitCode=1};
 A.setAudio({snd:1,mus:1}); A.unlock(); ok('playback',nav.audioSession.type==='playback'); adv(1000); ok('музыка идёт',src>0);
 let s=src; A.setAudio({snd:1,mus:0}); adv(2000); ok('Мусабака: музыки нет',src===s); A.sfx('tap'); ok('звук есть',src>s);
-AC.last.state='interrupted'; stuck=true; A.unlock(); adv(1000); stuck=false; A.unlock(); ok('interrupted: новый движок',AC.last.state==='running'&&made===2&&live===1); s=src; adv(100); A.sfx('tap'); ok('звук вернулся',src>s);
-for(let i=0;i<50;i++){A.unlock();adv(800)} ok('здоровый не пересоздаётся',made===2);
-AC.last.fz=5; A.unlock();adv(800);A.unlock();adv(800);A.unlock(); ok('часы стоят: новый',made===3&&live===1); AC.last.state='closed';live--; A.unlock(); ok('закрыт: новый',made===4&&live===1);
+AC.last.state='interrupted'; stuck=true; A.unlock(); adv(1300); ok('мёртвый: пересобран не больше двух раз',made<=3&&live===1); stuck=false; A.unlock(); ok('следующее касание оживляет',AC.last.state==='running'&&live===1); adv(600); s=src; A.sfx('tap'); ok('звук вернулся',src>s);
+let m0=made; for(let i=0;i<50;i++){A.unlock();adv(800)} ok('здоровый не пересоздаётся',made===m0);
+AC.last.fz=5; adv(1600); A.unlock(); adv(500); ok('работает, но часы стоят: собран сам, без второго касания',made===m0+1&&live===1&&AC.last.state==='running'); adv(500); s=src; A.sfx('tap'); ok('и звучит',src>s); m0=made; AC.last.state='closed';live--; A.unlock(); ok('закрыт: новый',made===m0+1&&live===1); adv(500);
 doc.hidden=true;L.visibilitychange();ok('фон: тихо',AC.last.state==='suspended');doc.hidden=false;L.visibilitychange();await 0;ok('вернулся',AC.last.state==='running');
 stuck=true;AC.last.state='interrupted';for(let i=0;i<30;i++){A.unlock();adv(700)}ok('30 касаний при мёртвом: контекст один',live===1);stuck=false;A.unlock();
 A.setAudio({snd:0,mus:0});s=src;A.unlock();adv(1000);A.sfx('tap');ok('всё выключено: тихо и чужую музыку не глушим',src===s&&AC.last.state==='suspended'&&nav.audioSession.type==='auto');

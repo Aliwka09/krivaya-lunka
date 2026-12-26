@@ -19,7 +19,7 @@ export function cleanProf(o) {
   for (const k of ['games', 'wins', 'aces']) p.st[k] = int(obj(o.st) ? o.st[k] : 0, CAP);
   p.gift = short(o.gift, 12); p.giftN = int(o.giftN, 7); p.tut = int(o.tut, 99); p.paid = (Array.isArray(o.paid) ? o.paid : []).filter(x => typeof x === 'string' && x.length < 40).slice(-20);
   const d = obj(o.day) ? o.day : {}; p.day = { d: short(d.d, 12), deal: (Array.isArray(d.deal) ? d.deal : []).slice(0, 3).filter(x => Array.isArray(x) && SEC.includes(x[0]) && idOk(x[1])).map(x => [x[0], x[1], int(x[2], 100)]), task: (Array.isArray(d.task) ? d.task : []).slice(0, 3).filter(x => obj(x) && idOk(x.id)).map(x => ({ id: x.id, n: int(x.n, 999), got: x.got ? 1 : 0 })) };
-  p.bag = {}; for (const k in TRICKS) { const n = int(obj(o.bag) ? o.bag[k] : 0, 99); if (n) p.bag[k] = n; } return enc.encode(JSON.stringify(p)).length > PROF_MAX ? null : p;
+  p.bag = {}; for (const k in TRICKS) { const n = int(obj(o.bag) ? o.bag[k] : 0, 99); if (n) p.bag[k] = n; } p.q = typeof o.q === 'string' && o.q.length <= 1500 && /^(?:[a-z]:[\w-]+(?:\.|$))*$/.test(o.q) ? o.q : ''; return enc.encode(JSON.stringify(p)).length > PROF_MAX ? null : p;
 }
 export class Accounts {
   constructor(db, { now = Date.now, free = false } = {}) {
@@ -64,7 +64,7 @@ export class Accounts {
     const n = this.now(); let c = this.puts.get(u.id); if (!c || n - c.at > 6e4) { if (this.puts.size > 2000) this.puts.clear(); this.puts.set(u.id, c = { at: n, n: 0 }); } if (++c.n > 30 && !this.free) return { s: 429, error: 'many', wait: 60 };
     const a = this.q('SELECT * FROM acc WHERE uid = ?', u.id)[0]; if (a.rev !== rev) return { ...this.view(a), s: 409, error: 'rev' };
     const old = JSON.parse(a.prof); for (const k of SEC) p.own[k] = [...new Set([...old.own[k], ...p.own[k]])]; // покупки не исчезают, даже если телефон со старой версией о них не знает
-    if (!obj(prof.bag) && old.bag) p.bag = old.bag; const v = JSON.stringify(p); if (v === a.prof) return { s: 200, rev }; if (enc.encode(v).length > PROF_MAX) return { s: 400, error: 'bad' };
+    if (!obj(prof.bag) && old.bag) p.bag = old.bag; if (typeof prof.q !== 'string' && old.q) p.q = old.q; const v = JSON.stringify(p); if (v === a.prof) return { s: 200, rev }; if (enc.encode(v).length > PROF_MAX) return { s: 400, error: 'bad' };
     this.q('UPDATE acc SET rev = ?, tags = ?, look = ?, prof = ? WHERE uid = ?', rev + 1, [tag, ...a.tags.split(',').filter(Boolean)].slice(0, 8).join(','), JSON.stringify(p.look), v, u.id); return { s: 200, rev: rev + 1 };
   }
   // Итог онлайн-матча от комнаты. Повтор того же матча ничего не меняет

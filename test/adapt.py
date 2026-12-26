@@ -4,7 +4,7 @@ bad = 0
 def ok(n, v, x=''):
     global bad; print('ok ' if v else 'НЕТ', n, x); bad += not v
 with sync_playwright() as p:
-    b = shot.browser(p); g = shot.page(b, w=390, h=700, dpr=3, q='auto', extra='&lite'); g.evaluate("""()=>{const V=__g.view;window.run=(n,f)=>{const h=[];for(let i=0;i<n;i++){const s=V.stp;V.adapt(f(V.stp,i));if(V.stp!==s)h.push(V.stp)}return h};window.zero=()=>{localStorage.removeItem('lunkaq3');V.setQuality('auto');V.calm=true;V.wait=null;V.skip=0}}""")
+    b = shot.browser(p); g = shot.page(b, w=390, h=700, dpr=3, q='auto', extra='&lite'); g.evaluate("""()=>{const V=__g.view;window.run=(n,f)=>{const h=[];for(let i=0;i<n;i++){const s=V.stp;V.adapt(f(V.stp,i));if(V.stp!==s)h.push(V.stp)}return h};window.zero=()=>{localStorage.removeItem('lunkaq4');V.setQuality('auto');V.calm=true;V.wait=null;V.skip=0}}""")
     j = "+(Math.random()-.5)*.002"
     ok('старт с лёгкой ступени', g.evaluate("zero(),__g.view.stp") == 1); ok('ровные 60: посреди лунки ничего не меняется', g.evaluate(f"run(3000,()=>1/60{j})") == []); g.evaluate('__g.view.climb()'); ok('между лунками чётче', g.evaluate('__g.view.stp') == 0)
     ok('энергосбережение: один шаг и тишина', g.evaluate(f"zero(),run(6000,()=>1/30{j})") == [2]); ok('повторный вход в том же режиме', g.evaluate(f"__g.view.climb(),run(3000,()=>1/30{j})") == [])

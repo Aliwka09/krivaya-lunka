@@ -2,10 +2,11 @@
 import * as T from 'three';
 export { T };
 // linear: кадр собирается со свечением (смешивание в линейном цвете). Без него прозрачные тени выходят вдвое темнее, это учитывает world.js
-export const gfx = { linear: true };
+// deco: мелкие украшения и дальний план; dyn: тени того, что движется
+export const gfx = { linear: true, deco: true, dyn: true };
 export const M = (c, o = {}) => new T.MeshStandardMaterial({ color: c, roughness: .72, ...o });
 export const add = (p, g, m, x = 0, y = 0, z = 0) => { const o = new T.Mesh(g, m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; p.add(o); return o; };
-export function canvasTex(w, h, draw, rep) { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4; if (rep) { t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(rep, rep); } return t; }
+export function canvasTex(w, h, draw, rep) { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; if (rep) { t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(rep, rep); } return t; }
 // Склеивает неподвижные сетки в несколько больших: вместо сотен вызовов отрисовки остаётся с десяток.
 // Общие вершины сохраняются (индексы), поэтому слабой видеокарте достаётся в разы меньше работы.
 const ICO = new Map(); // у IcosahedronGeometry вершины повторяются: находим одинаковые один раз на каждую детализацию
@@ -13,7 +14,8 @@ function icoMap(g) {
   const k = g.parameters.detail; let r = ICO.get(k); if (r) return r; const p = g.attributes.position, seen = new Map(), idx = new Uint32Array(p.count), src = [], q = 1e4 / g.parameters.radius;
   for (let i = 0; i < p.count; i++) { const h = Math.round(p.getX(i) * q) + ',' + Math.round(p.getY(i) * q) + ',' + Math.round(p.getZ(i) * q); let v = seen.get(h); if (v === undefined) { seen.set(h, v = src.length); src.push(i); } idx[i] = v; } ICO.set(k, r = { idx, src }); return r;
 }
-export function bake(root) {
+export function bake(root) { const g = bakeSteps(root); while (!g.next().done); return root; }
+export function* bakeSteps(root) {
   root.updateMatrixWorld(true); const inv = root.matrixWorld.clone().invert(), by = new Map(), mt = new T.Matrix4(), nm = new T.Matrix3(), v = new T.Vector3();
   root.traverse(o => {
     if (!o.isMesh || o.userData.live || o.isInstancedMesh) return; const m = o.material; if (!m.isMeshStandardMaterial || m.map || m.transparent) return;
@@ -23,7 +25,8 @@ export function bake(root) {
   });
   for (const { l, m, em, cs, nv, ni } of by.values()) {
     const P = new Float32Array(nv * 3), N = new Float32Array(nv * 3), C = new Float32Array(nv * 3), I = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni); let a = 0, w = 0;
-    for (const { o, ico, nv: k, ni: c } of l) {
+    let work = 0; for (const { o, ico, nv: k, ni: c } of l) {
+      if ((work += k) > 2500) { work = 0; yield; }
       const g = o.geometry, p = g.attributes.position, n = g.attributes.normal, x = g.index, col = o.material.color, vc = o.material.vertexColors && g.attributes.color, flat = o.material.flatShading, e = mt.multiplyMatrices(inv, o.matrixWorld), mir = e.determinant() < 0; nm.getNormalMatrix(e);
       for (let i = 0; i < k; i++) { const s = flat ? (x ? x.getX(i) : i) : ico ? ico.src[i] : i, d = (a + i) * 3; v.fromBufferAttribute(p, s).applyMatrix4(e); P[d] = v.x; P[d + 1] = v.y; P[d + 2] = v.z; if (!flat) { v.fromBufferAttribute(n, s).applyMatrix3(nm).normalize(); N[d] = v.x; N[d + 1] = v.y; N[d + 2] = v.z; } C[d] = col.r; C[d + 1] = col.g; C[d + 2] = col.b; if (vc) { C[d] *= vc.getX(s); C[d + 1] *= vc.getY(s); C[d + 2] *= vc.getZ(s); } }
       for (let i = 0; i < c; i++) { const s = mir ? (i % 3 === 1 ? i + 1 : i % 3 === 2 ? i - 1 : i) : i; I[w + i] = a + (flat ? s : ico ? ico.idx[s] : x ? x.getX(s) : s); }
@@ -36,7 +39,7 @@ export function bake(root) {
   }
   return root;
 }
-export function dispose(root) { root.traverse(o => { if (o.geometry && !o.userData.shared) o.geometry.dispose(); if (o.material && !o.userData.shared) for (const m of [].concat(o.material)) { if (m.map && !m.map.userData?.keep) m.map.dispose(); m.dispose(); } }); root.removeFromParent(); }
+export function dispose(root) { root.traverse(o => { if (o.geometry && !o.userData.shared && !o.geometry.userData.keep) o.geometry.dispose(); if (o.material && !o.userData.shared) for (const m of [].concat(o.material)) { if (m.map && !m.map.userData?.keep) m.map.dispose(); m.dispose(); } }); root.removeFromParent(); }
 // Частицы: следы, брызги, конфетти. Рисуются только живые, память в кадре не выделяется.
 const RGB = new Map(), rgb = c => { let q = RGB.get(c); if (!q) { const k = new T.Color(c); RGB.set(c, q = [k.r, k.g, k.b]); } return q; }, NO = {}, BO = {};
 export class Particles {

@@ -32,7 +32,7 @@ with sync_playwright() as p:
             x0 = l.evaluate('[__g.game.b.x,__g.game.b.y]'); w.click(f'#spec [data-j={k}]'); l.wait_for_function(f"hits.some(h=>h.kind=='{k}')"); l.wait_for_timeout(150)
             if k == 'tomato': ok(mode + ': помидор на экране', l.is_visible('#tom img')); mode == 'classic' and pic(l, 'tom')
             if k == 'gust': l.wait_for_timeout(1500); x1 = l.evaluate('[__g.game.b.x,__g.game.b.y]'); d = ((x1[0] - x0[0]) ** 2 + (x1[1] - x0[1]) ** 2) ** .5; r = w.evaluate("(()=>{const G=__g.game,q=[...G.balls].find(([i])=>i!==G.conn.me)[1];return [q.x,q.y]})()"); ok(f'{mode}: ветерок сдвинул на {d:.2f}, зритель видит там же', d < 3 and abs(r[0] - x1[0]) + abs(r[1] - x1[1]) < .1)
-            if k == 'luck': ok(mode + ': удача у соперника', l.evaluate("__g.game.has('luck')"))
+            if k == 'luck': ok(mode + ': супер-помощь у соперника', l.evaluate("__g.game.has('luck')"))
             w.wait_for_function("document.querySelectorAll('#spec .sj button:disabled').length==3"); ok(mode + ': шалость погасла', True); n = l.evaluate('hits.length'); w.evaluate("__g.game.jest('gust',__g.game.watchId)"); w.wait_for_timeout(300); ok(mode + ': второй раз сервер не даёт', l.evaluate('hits.length') == n)
             if held: l.wait_for_timeout(7200); w.click('.slot[data-s="0"]'); w.wait_for_function('!__g.game.me.held.length', timeout=4000); ok(mode + ': подлянка зрителя сработала', True)
             sink(l); w.wait_for_function("__g.scr=='res'"); l.wait_for_function("__g.scr=='res'"); print('  ', w.inner_text('#rTitle'), '|', w.inner_text('#rSub'), '||', l.inner_text('#rTitle'), '|', l.inner_text('#rSub')); w.click('#bNext'); l.click('#bNext'); w.wait_for_function(f"__g.S.phase=='final'||__g.S.i>{hole}"); hole += 1

@@ -1,22 +1,23 @@
 // Правила матча. Один и тот же код работает на сервере Cloudflare и локально (игра с ботами).
 import { MAPS, WORLDS, LIMIT, NEW } from './maps.js';
 import { MODES, RACE, racing, sum } from './modes.js';
-import { Ask, MAXHELD, QLIMIT, QRUSH, QLAST } from './ask.js';
-export const PRANKS = ['freeze', 'cube', 'reverse', 'giant', 'kick', 'ink', 'magnet'];
+import { MOVERS } from './physics.js';
+import { Ask, QLIMIT, QRUSH, QLAST } from './ask.js';
+export const PRANKS = ['freeze', 'cube', 'reverse', 'giant', 'kick', 'ink', 'magnet', 'soap', 'blind', 'ghost', 'mirror'];
 // Шалости зрителя: одна за лунку. tomato шлёпается на экран, gust слегка сдувает мяч, luck помогает следующему удару
-export const JESTS = ['tomato', 'gust', 'luck'], GOOD = ['magnet', 'luck'];
-export const PRANK_MS = { freeze: 4000, cube: 14000, reverse: 15000, giant: 10000, kick: 300, ink: 6000, magnet: 15000, tomato: 3000, gust: 300, luck: 25000 };
+export const JESTS = ['tomato', 'gust', 'luck'], GOOD = ['magnet', 'luck', 'ghost', 'mirror']; // soap: мыло, мяч скользит; blind: прицел без точек; ghost: сквозь препятствия; mirror: следующая подлянка вернётся тому, кто её пустил
+export const PRANK_MS = { freeze: 4000, cube: 14000, reverse: 15000, giant: 10000, kick: 300, ink: 6000, magnet: 15000, tomato: 3000, gust: 300, luck: 25000, soap: 14000, blind: 20000, ghost: 15000, mirror: 40000 };
 // Хаос: кубики возвращаются быстрее, долгие подлянки длятся в полтора раза дольше
-export const CHAOS_BOX = 4000, CHAOS_LONG = 1.5, LONG = ['cube', 'reverse', 'giant', 'ink'];
+export const CHAOS_BOX = 4000, CHAOS_LONG = 1.5, LONG = ['cube', 'reverse', 'giant', 'ink', 'soap', 'blind'];
 // Все зрители вместе трогают одного игрока не чаще, чем раз в HUSH: последнего не затравить
 export const HUSH = 7000, RACE_MAX = 99;
 export const MAXP = 4, MAXSTROKES = 15, BOX_MS = 12000, LOBBY_KEEP = 90e3;
 // После подлянки у жертвы иммунитет к такой же (сверх её действия), и не больше MAXFX чужих эффектов разом
 export const IMMUNE_MS = { freeze: 10000, kick: 4000, tomato: 8000, gust: 8000 }, IMMUNE = 6000, MAXFX = 3;
 // Чьё действие ещё идёт: по записям иммунитета. «Наоборот» тратится ударом, о нём сервер не знает
-export const running = (im, n) => Object.entries(im || {}).map(([k, t]) => [k, t - (IMMUNE_MS[k] ?? IMMUNE)]).filter(([k, t]) => t > n && !['reverse', 'kick', 'gust'].includes(k));
+export const running = (im, n) => Object.entries(im || {}).map(([k, t]) => [k, t - (IMMUNE_MS[k] ?? IMMUNE)]).filter(([k, t]) => t > n && !['reverse', 'kick', 'gust', 'blind'].includes(k));
 export const RUSH = 60000, LASTCALL = 30000; // добивание после первого финиша; когда из трёх-четырёх остался один
-const LATE = 25000, STRONG = ['reverse', 'giant', 'cube', 'magnet'];
+const LATE = 25000, STRONG = ['reverse', 'giant', 'cube', 'magnet', 'soap', 'ghost'];
 // У «Мусабаки» свой мир: он выбирается вместе с режимом, но поменять его можно
 export const homeWorld = (g, was, w) => !WORLDS.some(x => x.id === 'noor') ? w : g === 'quiz' && w === 'mix' ? 'noor' : was === 'quiz' && g !== 'quiz' && w === 'noor' ? 'mix' : w;
 const total = p => sum(p.sc), alive = p => p.out == null;
@@ -29,16 +30,17 @@ export const GRACE_OFF = 15000; // столько ждём пропавшего,
 export class Room {
   constructor({ send, now = Date.now, rnd = Math.random, onPhase = () => { } }) {
     Object.assign(this, { send, now, rnd, onPhase });
-    this.players = []; this.phase = 'lobby'; this.set = { n: 6, w: 'mix', g: 'classic', d: 1 }; this.ser = false; this.lone = false; this.list = []; this.i = 0; this.t0 = 0; this.end = 0; this.match = ''; this.boxes = []; this.seen = []; this.first = false; this.closeAt = 0; this.emptyAt = now(); this.trust = false; this.cut = null; this.wait = 0; this.qused = []; this.qseen = []; this.ask = new Ask(this); // ask: вопросы «Мусабаки»; trust: игра с ботами, пути мячей не шлются
+    this.players = []; this.phase = 'lobby'; this.set = { n: 6, w: 'mix', g: 'classic', d: 1 }; this.ser = false; this.lone = false; this.list = []; this.i = 0; this.t0 = 0; this.end = 0; this.match = ''; this.boxes = []; this.seen = []; this.first = false; this.closeAt = 0; this.emptyAt = now(); this.trust = false; this.cut = null; this.wait = 0; this.qused = []; this.fl = null; this.bt = []; this.ask = new Ask(this); // ask: вопросы «Мусабаки»; trust: игра с ботами, пути мячей не шлются
   }
-  dump() { const { cut, players, phase, set, list, i, t0, end, match, closeAt, first, boxes, seen, ser, lone, qused, qseen } = this; return { players: players.map(p => ({ ...p, on: false })), cut, phase, set, list, i, t0, end, match, closeAt, first, boxes, seen, ser, lone, qused, qseen }; }
-  load(d) { Object.assign(this, d); this.seen ||= []; this.qused ||= []; this.qseen ||= []; this.set.g ||= 'classic'; this.set.d ??= 1; this.players.forEach(p => { p.on = p.bot || false; p.off = this.now(); }); if (this.list.some(i => !MAPS[i])) { this.phase = 'lobby'; this.list = []; this.i = 0; this.end = 0; } this.boxes = this.map ? this.map.q.map((_, i) => this.boxes?.[i] || 0) : []; }
+  dump() { const { cut, players, phase, set, list, i, t0, end, match, closeAt, first, boxes, seen, ser, lone, qused, fl } = this; return { players: players.map(p => ({ ...p, on: false })), cut, phase, set, list, i, t0, end, match, closeAt, first, boxes, seen, ser, lone, qused, fl }; }
+  load(d) { Object.assign(this, d); this.seen ||= []; this.qused ||= []; this.bt = []; this.set.g ||= 'classic'; this.set.d ??= 1; this.players.forEach(p => { p.on = p.bot || false; p.off = this.now(); }); if (this.list.some(i => !MAPS[i])) { this.phase = 'lobby'; this.list = []; this.i = 0; this.end = 0; } this.boxes = this.map ? this.map.q.map((_, i) => this.boxes?.[i] || 0) : []; }
   get map() { return MAPS[this.list[this.i]]; }
+  get moving() { return (this.map?.o || []).some(o => MOVERS.includes(o.t) || o.t === 'laser'); } // ghost («Насквозь») нужен только там, где что-то движется
   get host() { return (this.players.find(p => p.on && !p.bot) || this.players[0])?.id; }
   all(m, but) { for (const p of this.players) if (p.on && !p.bot && p.id !== but) this.send(p.id, m); }
   state() {
-    return { t: 'state', now: this.now(), phase: this.phase, set: this.set, list: this.list, i: this.i, t0: this.t0, end: this.end, match: this.match, host: this.host, boxes: this.boxes, rank: this.rank(), last: this.last, ser: this.ser, lone: this.lone, cut: this.cut, wait: this.wait,
-      players: this.players.filter(p => p.on || this.phase !== 'lobby').map(p => ({ id: p.id, name: p.name, look: p.look, slot: p.slot, on: p.on, bot: p.bot, sc: p.sc, n: p.n, done: p.done, ready: p.ready, held: p.held, best: p.best, v: p.v, tm: Math.round((p.tm || 0) * 10) / 10, im: p.im || {}, late: !!p.late, from: p.from || 0, miss: p.done && !p.made, pl: this.place(p), pt: p.pt || [], ws: p.ws || [], out: p.out ?? null, jest: !!p.jest, ...(this.ask.on ? { qs: p.qz?.s || '', qa: p.qz?.s === 'ask' ? p.qz.ask : 0, qk: p.qk || 0, hl: p.hl || 0, sh: p.sh ? 1 : 0, hx: p.hx || 0, tk: p.tk || 0 } : {}) })) };
+    return { t: 'state', now: this.now(), pre: this.phase === 'lobby' || this.phase === 'final' ? this.plan()[0] : undefined, phase: this.phase, set: this.set, list: this.list, i: this.i, t0: this.t0, end: this.end, match: this.match, host: this.host, boxes: this.boxes, rank: this.rank(), last: this.last, ser: this.ser, lone: this.lone, cut: this.cut, wait: this.wait,
+      players: this.players.filter(p => p.on || this.phase !== 'lobby').map(p => ({ id: p.id, name: p.name, look: p.look, slot: p.slot, on: p.on, bot: p.bot, sc: p.sc, n: p.n, done: p.done, ready: p.ready, held: p.held, best: p.best, v: p.v, tm: Math.round((p.tm || 0) * 10) / 10, im: p.im || {}, late: !!p.late, from: p.from || 0, miss: p.done && !p.made, pl: this.place(p), pt: p.pt || [], ws: p.ws || [], out: p.out ?? null, jest: !!p.jest, ...(this.ask.on ? { qs: p.qz?.s || '', qa: p.qz?.s === 'ask' ? p.qz.ask : 0, qk: p.qk || 0, hl: p.hl || 0, sh: p.sh ? 1 : 0, hx: p.hx || 0, tk: p.tk || 0, cn: p.cn || 0 } : {}) })) };
   }
   get max() { return racing(this.set.g) ? RACE_MAX : MAXSTROKES; }
   // Эта лунка последняя? На вылет играют, пока не останется один
@@ -73,7 +75,7 @@ export class Room {
         else if (this.closeAt || this.end - this.now() < (this.ask.on ? LATE + 15000 : LATE)) p.done = p.late = true; p.from = this.phase === 'play' && !p.late ? this.i : this.i + 1; } // from: с какой лунки играет сам
       this.players.push(p);
     }
-    this.wake(); if (this.ask.on && m.qs) this.ask.recall(m.qs);
+    this.wake(); if (!bot && m.qs) this.ask.recall(p, m.qs);
     if (!bot) { this.send(id, { t: 'you', id }); for (const q of this.players) if (q !== p && q.tr) this.send(id, { t: 'p', id: q.id, h: this.key, ...q.tr }); } // вернулся: чужие мячи докатываются, а не перескакивают
     this.sync(); if (this.ask.on) { this.ask.join(p); this.ask.bills(p); } this.check(); return null;
   }
@@ -97,17 +99,21 @@ export class Room {
     if (out.length < n) take(sh(MAPS), n - out.length); // в мире меньше карт, чем нужно: добираем гостевыми
     return out.sort((a, b) => a.par + (a.hard || 0) - b.par - (b.hard || 0)).map(m => m.id);
   }
+  // Набор лунок известен ещё в комнате: телефоны строят первую заранее, и матч начинается без паузы. Меняется вместе с настройками
+  plan() {
+    const k = this.players.filter(p => p.on).length, out = this.set.g === 'out' && k > 1, key = JSON.stringify([this.set, out ? k : 0]); if (this.nx?.key === key) return this.nx.list;
+    const l = this.pick(out ? Math.max(2, k === 2 ? 3 : k - 1) : this.set.n); if (out) l.push(...this.pick(9).filter(x => !l.includes(x)).slice(0, 9 - l.length)); /* запас на полные ничьи */ this.nx = { key, list: l }; return l;
+  }
   start() {
     this.cut = null; this.wait = 0; this.players = this.players.filter(p => p.on); const k = this.players.length, out = this.set.g === 'out' && k > 1; this.ser = out && k === 2; this.lone = this.set.g === 'out' && k < 2;
-    this.qused = []; this.list = this.pick(out ? Math.max(2, k === 2 ? 3 : k - 1) : this.set.n); this.seen = [...this.seen.filter(x => !this.list.includes(x)), ...this.list].slice(-36);
-    // запас на полные ничьи
-    if (out) this.list.push(...this.pick(9).filter(x => !this.list.includes(x)).slice(0, 9 - this.list.length)); this.i = 0; this.match = Math.floor(this.rnd() * 1e9).toString(36) + this.now().toString(36);
+    this.qused = []; this.list = [...this.plan()]; this.nx = null; this.seen = [...this.seen.filter(x => !this.list.includes(x)), ...this.list].slice(-36);
+    this.i = 0; this.match = Math.floor(this.rnd() * 1e9).toString(36) + this.now().toString(36);
     for (const p of this.players) this.fresh(p); this.hole();
   }
-  fresh(p) { Object.assign(p, { sc: [], pt: [], ws: [], out: null, best: 0, tm: 0, ht: 0, made: false, late: false, done: false, jest: false, from: 0, qz: null, qc: {}, qk: 0, hl: 0, sr: 0, wr: 0, plus: 0, nx: {}, bl: [], sh: 0, tk: 0, hx: 0 }); }
+  fresh(p) { Object.assign(p, { sc: [], pt: [], ws: [], out: null, best: 0, tm: 0, ht: 0, made: false, late: false, done: false, jest: false, from: 0, qz: null, qc: {}, qk: 0, hl: 0, sr: 0, wr: 0, plus: 0, nx: {}, bl: [], sh: 0, tk: 0, hx: 0, hits: 0, kit: 0, held: [], cl: [], hd: 0, qn: 0, cn: 0, free: 0, fu: 0, gold: 0, lu: 0, lb: '' }); }
   hole() {
-    this.first = false; this.closeAt = 0; this.phase = 'play'; this.t0 = this.now() + (this.i ? 3800 : 5400); this.end = this.t0 + ((this.ask.on ? QLIMIT : LIMIT) + Math.max(0, this.map.par - 4) * 15) * 1000; this.boxes = this.map.q.map(() => 0);
-    for (const p of this.players) { p.n = 0; p.done = false; p.auto = false; p.ready = false; p.held = []; p.v = p.tr = null; p.im = {}; p.gd = {}; p.hush = 0; p.late = false; p.made = false; p.ht = 0; p.jest = false; if (!alive(p)) { p.done = true; p.sc[this.i] = 0; } }
+    this.first = false; this.closeAt = 0; this.phase = 'play'; this.t0 = this.now() + (this.i ? 3800 : 5400); this.end = this.t0 + ((this.ask.on ? QLIMIT : LIMIT) + Math.max(0, this.map.par - 4) * 15) * 1000; this.boxes = this.map.q.map(() => 0); this.bt = [];
+    for (const p of this.players) { p.n = 0; p.done = false; p.auto = false; p.ready = false; if (!this.ask.on) p.held = []; p.v = p.tr = null; p.im = {}; p.gd = {}; p.mir = 0; p.hush = 0; p.late = false; p.made = false; p.ht = 0; p.jest = false; if (!alive(p)) { p.done = true; p.sc[this.i] = 0; } }
     // Хаос: у каждого уже есть подлянка. Вылетевший тоже получает одну
     for (const p of this.players) if (this.set.g === 'chaos' || !alive(p)) p.held = [this.roll(p)]; if (this.ask.on) this.ask.begin(); this.onPhase(); this.sync(); if (this.ask.on) this.ask.deal();
   }
@@ -119,11 +125,13 @@ export class Room {
   }
   // Чем сильнее отстаёт игрок, тем чаще ему выпадают сильные подлянки. Две одинаковые в руку почти не приходят
   roll(p) {
-    if (!this.players.some(q => q !== p && q.on && !q.done)) return 'magnet';
+    if (!this.players.some(q => q !== p && q.on && !q.done)) return this.rnd() < .5 || !this.moving ? 'magnet' : 'ghost';
     const race = this.set.g === 'race', v = race ? q => -sum(q.pt) : total, o = this.players.filter(q => q !== p && q.on && alive(q)), k = alive(p) ? Math.max(-1, Math.min(1, (v(p) - o.reduce((a, q) => a + v(q), 0) / o.length) / 4)) : 0;
-    const w = PRANKS.map(x => (STRONG.includes(x) ? 1 + .6 * k : 1 - .3 * k) * (p.held.includes(x) ? .2 : 1)); let r = this.rnd() * w.reduce((a, b) => a + b, 0);
+    const w = PRANKS.map(x => (STRONG.includes(x) ? 1 + .6 * k : 1 - .3 * k) * (p.held.includes(x) ? .2 : 1) * (x === 'ghost' && !this.moving ? 0 : 1)); let r = this.rnd() * w.reduce((a, b) => a + b, 0);
     for (let i = 0; i < w.length; i++) if ((r -= w[i]) < 0) return PRANKS[i]; return PRANKS[0];
   }
+  // Руки заняты, а кубик взят: вместо подлянки супер-помощь на следующий удар
+  bonus(p, n) { const until = n + PRANK_MS.luck; (p.gd ||= {}).luck = until; this.all({ t: 'prank', box: 1, from: p.id, to: [p.id], kind: 'luck', until, held: p.held }); if (p.bot) this.botPrank?.(p.id, 'luck', until); }
   mark(q, kind, until) { (q.im ||= {})[kind] = until + (IMMUNE_MS[kind] ?? IMMUNE); }
   open(q, kind, n) { const im = q.im ||= {}; if (im[kind] > n) return false; let k = 0; for (const x in im) if (im[x] - (IMMUNE_MS[x] ?? IMMUNE) > n) k++; return k < MAXFX; }
   check() {
@@ -186,17 +194,26 @@ export class Room {
         // Загнал во время обрыва, а лунка закрылась по времени: возвращаем настоящий счёт
         if (this.phase === 'res' && p.auto && m.h && (!this.ask.on || p.tr?.s)) { p.auto = false; p.made = true; p.n = k; p.sc[this.i] = k; if (k <= 1) p.best++; this.judge(); this.sync(); }
         else if (live && !p.done && (!this.ask.on || this.ask.hole(p))) { this.finish(p, k); this.all({ t: 'in', id, n: p.n }); this.sync(); this.check(); } break; }
-      case 'box': { const i = num(m.i, -1, 99) | 0; if (live && !p.done && i >= 0 && i < this.boxes.length && n >= this.boxes[i]) { this.boxes[i] = n + (this.set.g === 'chaos' ? CHAOS_BOX : BOX_MS); let kind = null; if (p.held.length < (this.ask.on ? MAXHELD : 2)) { kind = this.ask.on ? this.ask.gift(p) : this.roll(p); p.held.push(kind); } this.all({ t: 'box', i, id, kind, until: this.boxes[i] }); } break; }
+      // Кубик никогда не пустой. bt: кто и когда его взял. Двое задели его почти разом: награда обоим, повтор от того же игрока не считается
+      case 'box': {
+        const i = num(m.i, -1, 99) | 0; if (!live || p.done || i < 0 || i >= this.boxes.length) break; const t = this.bt[i], open = n >= this.boxes[i] - 250; if (!open && !(t && n - t.at < 900 && !t.ids.includes(id))) break;
+        if (open) { this.boxes[i] = n + (this.set.g === 'chaos' ? CHAOS_BOX : BOX_MS); this.bt[i] = { at: n, ids: [id] }; } else t.ids.push(id);
+        if (this.ask.on) { const l = this.ask.loot(p); this.all({ t: 'box', q: 1, i, id, until: this.boxes[i], held: p.held, cn: p.cn || 0, sh: p.sh ? 1 : 0, ...l }); break; }
+        let kind = null; if (p.held.length < 2) p.held.push(kind = this.roll(p)); this.all({ t: 'box', i, id, kind, until: this.boxes[i] }); if (!kind) this.bonus(p, n); break;
+      }
       // Подлянка из руки или шалость зрителя (jest). Кто закончил лунку, действует только на одного: на того, за кем смотрит
       case 'use': {
         if (!live || this.ask.on) break; const by = p.done, jest = m.jest !== undefined, chaos = this.set.g === 'chaos', s = num(m.slot, -1, 9) | 0, kind = jest ? m.jest : p.held[s];
         if (jest ? !by || p.jest || !JESTS.includes(kind) : !kind) break;
         const foes = this.players.filter(q => q !== p && q.on && !q.done), one = foes.filter(q => q.id === m.to), good = GOOD.includes(kind); let to = good && !by ? [p] : !by && chaos ? foes : one;
         if (!to.length) { this.send(id, { t: 'nope' }); break; }
-        const until = n + PRANK_MS[kind] * (chaos && !by && LONG.includes(kind) ? CHAOS_LONG : 1);
+        const back = [], until = n + PRANK_MS[kind] * (chaos && !by && LONG.includes(kind) ? CHAOS_LONG : 1);
         if (good && by) { const g = to[0].gd ||= {}; if (g[kind] > n) { this.send(id, { t: 'nope', why: 'have' }); break; } g[kind] = until; }
-        else if (!good) { const hit = to.filter(q => !(by && q.hush > n) && this.open(q, kind, n)); if (!hit.length) { this.send(id, { t: 'nope', why: 'immune', to: to.map(q => q.id), until: Math.max(...to.map(q => q.im[kind] || 0)) }); break; } to = hit; for (const q of to) { q.im[kind] = until + (IMMUNE_MS[kind] ?? IMMUNE); if (by) q.hush = n + HUSH; } }
-        if (jest) p.jest = true; else p.held.splice(s, 1); const a = kind === 'gust' ? Math.round(this.rnd() * 628) / 100 : undefined;
+        else if (!good) { const hit = to.filter(q => !(by && q.hush > n) && this.open(q, kind, n)); if (!hit.length) { this.send(id, { t: 'nope', why: 'immune', to: to.map(q => q.id), until: Math.max(...to.map(q => q.im[kind] || 0)) }); break; } to = hit; for (const q of to) { if (q.mir > n) back.push(q); else this.mark(q, kind, until); if (by) q.hush = n + HUSH; } to = to.filter(q => !back.includes(q)); }
+        if (jest) p.jest = true; else p.held.splice(s, 1); if (kind === 'mirror') to[0].mir = until; const a = kind === 'gust' ? Math.round(this.rnd() * 628) / 100 : undefined;
+        // Зеркало: подлянка разворачивается. Пустивший её получает сам, если ещё играет и такая на нём не лежит
+        for (const q of back) { q.mir = 0; const hit = !by && this.open(p, kind, n); this.all({ t: 'mirror', from: id, to: q.id, kind, hit: hit ? 1 : 0, held: p.held }); if (hit) { this.mark(p, kind, until); this.all({ t: 'prank', mir: 1, from: q.id, to: [id], kind, until, held: q.held, im: { [id]: p.im[kind] } }); if (p.bot) this.botPrank?.(id, kind, until, a); } }
+        if (!to.length) break;
         this.all({ t: 'prank', from: id, to: to.map(q => q.id), kind, until, held: p.held, im: Object.fromEntries(to.map(q => [q.id, q.im?.[kind] || 0])), ...(jest ? { jest: 1 } : {}), ...(a !== undefined ? { a } : {}) });
         for (const q of to) if (q.bot) this.botPrank?.(q.id, kind, until, a); break;
       }

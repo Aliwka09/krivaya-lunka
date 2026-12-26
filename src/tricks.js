@@ -64,7 +64,7 @@ export class Tricks {
   // Кто, кому и что: надпись видят все
   hit(m, S, me) {
     const f = S.players.find(p => p.id === m.from), t = S.players.find(p => p.id === m.to[0]), T = TRK[m.k]; if (!T || !t) return; if (m.k === 'shield') { t.sh = 1; this.bubble(t.id); } else t.hx = m.hx; const a = f?.name || 'Соперник', mine = t.id === me;
-    this.ui.toast(mine ? T[3](a) + (m.nx ? m.k === 'sand' ? ' в следующем вопросе' : m.k === 'heavy' ? '' : ' на следующий вопрос' : '') : T[4](t.name) + (m.k === 'shield' || m.from === me ? '' : ` (это ${a})`), mine ? 2600 : 2000, m.k);
+    if (!(m.box && m.from === me)) this.ui.toast(mine ? T[3](a) + (m.nx ? m.k === 'sand' ? ' в следующем вопросе' : m.k === 'heavy' ? '' : ' на следующий вопрос' : '') : T[4](t.name) + (m.k === 'shield' || m.from === me ? '' : ` (это ${a})`), mine ? 2600 : 2000, m.k);
     if (mine && m.k === 'sand' && !m.nx) { fx('sand'); const q = $('#qz'); q.classList.remove('sandy'); void q.offsetWidth; q.classList.add('sandy'); } this.draw();
   }
   block(m, S, me) {
