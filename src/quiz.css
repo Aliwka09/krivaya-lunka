@@ -72,3 +72,5 @@
 @media (min-width:700px) and (min-height:700px){#qhelp.full>p{font-size:22px}#loot i,#loot i .ic{width:84px;height:84px}#loot b{font-size:26px}#loot span{font-size:17px}#qN,#qH{font-size:16px}}
 #qok em{text-align:left}#qok em .ic{width:28px!important;height:28px!important;margin:-4px 0;flex:none}#qok em.nx{opacity:.92;font-weight:500}
 #qz.au #qC{color:#a4600a}#qz.fl #qC{color:#1d5fae}#hud #qz.au{filter:drop-shadow(0 0 9px rgba(255,196,46,.95))}#hud #qz.fl{filter:drop-shadow(0 0 9px rgba(88,170,255,.95))}
+
+#bTrk u{position:absolute;left:-6px;top:-7px;min-width:21px;height:21px;padding:0 5px;border-radius:11px;background:var(--red);color:#fff;font:900 12px/21px Rubik,sans-serif;text-align:center;text-decoration:none;box-shadow:0 0 0 2px #fff}#bTrk u[hidden]{display:none}

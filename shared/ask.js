@@ -13,8 +13,8 @@ export const STREAK = { 3: 'aid', 5: 'coins', 7: 'free' }, STREAK_C = 15, GOLD_N
 export const LOOT = ['aid', 'coins', 'shield', 'hex', 'luck', 'plus', 'free', 'gold'];
 // Пакости и цены в монетах. Порядок такой же на полке. Деньги лежат на телефоне: сервер решает, сработало ли, и отвечает чеком, телефон платит по чеку один раз
 export const TRICKS = { ice: 25, giant: 20, mix: 15, fog: 10, sand: 15, heavy: 20, gust: 10, cube: 15, shield: 15 };
-export const ICE_MS = 6000, FOG_MS = 4000, SAND_MS = 5000, SAND_MIN = 6000, HEX_GAP = 8000, HEX_MAX = 5, BUY_MAX = 3; // HEX: пауза между пакостями одному игроку и предел за лунку; BUY_MAX: покупок у каждого за лунку
-const HEXED = { ice: ['freeze', ICE_MS], giant: ['giant', 10000], cube: ['cube', 14000] };
+export const FX_MS = 8000, ICE_MS = FX_MS, FOG_MS = 4000, SAND_MS = 5000, SAND_MIN = 6000, HEX_GAP = 8000, HEX_MAX = 5, BUY_MAX = 3; // HEX: пауза между пакостями одному игроку и предел за лунку; BUY_MAX: покупок у каждого за лунку
+const HEXED = { ice: ['freeze', ICE_MS], giant: ['giant', FX_MS], cube: ['cube', FX_MS] };
 export const QLIMIT = 240, QRUSH = 80000, QLAST = 45000;
 const BANK = new Map(QUIZ.map(q => [q.id, q])), REACH = { spin: o => o.l + .14, slide: o => Math.abs(o.dx) + Math.abs(o.dy) + o.l + .24, hammer: () => 3.2, mill: () => 3.2 };
 export const known = id => BANK.has(id), unpack = l => typeof l === 'string' ? l.match(/[a-z]\d{3}/g) || [] : Array.isArray(l) ? l.filter(x => typeof x === 'string' && /^[a-z]\d{3}$/.test(x)) : [];

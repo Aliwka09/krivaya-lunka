@@ -41,6 +41,7 @@ export const HAM = { h: 2.05, arm: 1.6 };
 
 // Положение движущихся препятствий в момент t: капсулы [ax,ay,bx,by,r]. moverInto пишет их подряд в готовый
 // массив по 5 чисел и возвращает количество: в кадре не создаётся ни одного временного массива.
+export const ORB = { hub: .24, arm: .08, kick: 1.7 }; // kick: во сколько раз лопасть бьёт сильнее, чем движется
 export function moverInto(o, t, B) {
   let n = 0;
   if (o.t === 'spin') {
@@ -63,8 +64,8 @@ export function moverInto(o, t, B) {
   else if (o.t === 'walk') { const p = walkAt(o, t); n = cap5(B, n, p[0], p[1], p[0] + .001, p[1], o.r || .3); }
   else if (o.t === 'gate') { // шлагбаум: опущен, поднялся, опущен
     if (gateUp(o, t) < .5) { const c = Math.cos(rad(o.d - 90)) * o.l, s = Math.sin(rad(o.d - 90)) * o.l; n = cap5(B, n, o.x - c, o.y - s, o.x + c, o.y + s, .13); }
-  } else if (o.t === 'orb') { // хоровод шаров
-    const k = o.n || 3; for (let i = 0; i < k; i++) { const a = rad(o.ph || 0) + o.sp * t + TAU * i / k, x = o.x + Math.cos(a) * o.R, y = o.y + Math.sin(a) * o.R; n = cap5(B, n, x, y, x + .001, y, o.r || .3); }
+  } else if (o.t === 'orb') { // карусель: втулка, лопасти и шары на концах. Всё твёрдое
+    const k = o.n || 3; n = cap5(B, n, o.x, o.y, o.x + .001, o.y, ORB.hub); for (let i = 0; i < k; i++) { const a = rad(o.ph || 0) + o.sp * t + TAU * i / k, x = o.x + Math.cos(a) * o.R, y = o.y + Math.sin(a) * o.R; n = cap5(B, n, o.x, o.y, x, y, ORB.arm); n = cap5(B, n, x, y, x + .001, y, o.r || .3); }
   } else if (o.t === 'post') { // ряд столбиков: чётные и нечётные выезжают по очереди
     const c = Math.cos(rad(o.d - 90)), s = Math.sin(rad(o.d - 90)); for (let i = 0; i < o.n; i++) { if (postUp(o, i, t) < .4) continue; const u = (i - (o.n - 1) / 2) * o.g; n = cap5(B, n, o.x + u * c, o.y + u * s, o.x + u * c + .001, o.y + u * s, .22); }
   }
@@ -89,7 +90,7 @@ export const cannonFly = o => (o.v || 6.2) * ((o.vz || 4.4) + Math.sqrt((o.vz ||
 // Высота горки (h > 0) или воронки (h < 0) в точке: нужна картинке, а физике хватает уклона
 export function height(C, x, y, t = 0) { let z = 0; for (let i = 0; i < C.tilts.length; i++) { const o = C.tilts[i], c = o.c; if (sd2(c[0], c[1], c[2], c[3], x, y) < c[4] * c[4]) z -= ((x - o.x) * o.ux + (y - o.y) * o.uy) * TILT_H * tiltAt(o, t); } for (let i = 0; i < C.hills.length; i++) { const o = C.hills[i], d = Math.hypot(x - o.x, y - o.y); if (d < o.r) z += o.h * (.5 + .5 * Math.cos(Math.PI * d / o.r)); } return z; }
 function cap5(B, n, a, b, c, d, r) { const i = n * 5; B[i] = a; B[i + 1] = b; B[i + 2] = c; B[i + 3] = d; B[i + 4] = r; return n + 1; }
-const mt = new Float64Array(40);
+const mt = new Float64Array(64);
 export function moverAt(o, t, out = []) { const n = moverInto(o, t, mt); out.length = 0; for (let i = 0; i < n; i++) out.push([...mt.subarray(i * 5, i * 5 + 5)]); return out; }
 export const hammerAng = (o, t) => 1.15 * Math.sin(TAU * t / (o.T || 2.6) + rad(o.ph || 0));
 
@@ -127,7 +128,7 @@ export function compile(m) {
 }
 // у каждого игрока своё место на старте
 export const startPos = (m, slot) => slot == null ? m.s : [m.s[0] + (slot % 2 ? .33 : -.33), m.s[1] + (slot > 1 ? -.36 : .3)];
-export function newBall(m, slot) { const [x, y] = startPos(m, slot); return { x, y, z: 0, vx: 0, vy: 0, vz: 0, r: BR, cube: false, lx: x, ly: y, cd: 0, sunk: false, alt: false, magnet: false, still: 0, roll: 0, tick: 0, lock: false, mcd: 0, rx: 0, ry: 0, w: 0, rim: 0, hops: 0, can: 0, ci: 0, pv: 0 }; }
+export function newBall(m, slot) { const [x, y] = startPos(m, slot); return { x, y, z: 0, vx: 0, vy: 0, vz: 0, r: BR, cube: false, lx: x, ly: y, cd: 0, sunk: false, alt: false, magnet: false, still: 0, roll: 0, tick: 0, lock: false, mcd: 0, bt: 0, bn: 0, rx: 0, ry: 0, w: 0, rim: 0, hops: 0, can: 0, ci: 0, pv: 0 }; }
 export const speed = b => Math.sqrt(b.vx * b.vx + b.vy * b.vy);
 export const isStill = b => b.z <= 0 && !b.sunk && b.still > .12 && !(b.can > 0);
 // ---- Качение. Мяч хранит не только скорость (vx, vy), но и вращение: rx, ry это скорость, с которой он катился бы без скольжения,
@@ -151,7 +152,7 @@ export function spinView(o, C, x, y, z, vx, vy, dt) {
   const k = ice ? SKATE : 1, dx = vx * k - o.rx, dy = vy * k - o.ry, d = Math.hypot(dx, dy), m = ice ? d * Math.min(1, 2.5 * dt) : Math.min(d, GRIP * 2.5 * dt); if (d > 1e-6) { o.rx += dx / d * m; o.ry += dy / d * m; }
 }
 
-const m0 = new Float64Array(40), m1 = new Float64Array(40), none = () => { };
+const m0 = new Float64Array(64), m1 = new Float64Array(64), none = () => { };
 const SV = new Float64Array(1); // параметр ближайшей точки последнего вызова sd2
 function sd2(ax, ay, bx, by, x, y) { // квадрат расстояния до отрезка, без выделения памяти
   const dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy; let u = l ? ((x - ax) * dx + (y - ay) * dy) / l : 0; u = u < 0 ? 0 : u > 1 ? 1 : u; SV[0] = u;
@@ -208,7 +209,7 @@ function movers(b, C, t, ev) {
       const u = SV[0], d = Math.sqrt(dd), p = same ? m1 : m0, px = m0[i] + (m0[i + 2] - m0[i]) * u, py = m0[i + 1] + (m0[i + 3] - m0[i + 1]) * u, qx = p[i] + (p[i + 2] - p[i]) * u, qy = p[i + 1] + (p[i + 3] - p[i + 1]) * u;
       // за один шаг выталкиваем не дальше .07: после заморозки мяч выезжает из препятствия, а не прыгает
       const nx = (b.x - px) / d, ny = (b.y - py) / d, out = Math.min(r - d, .07); b.x += nx * out; b.y += ny * out; any = true;
-      const f = hit(b, nx, ny, (px - qx) / dt, (py - qy) / dt, o.t === 'hammer' || o.t === 'walk' ? 1 : .55); if (f > .4 && b.mcd <= 0) { b.mcd = .09; ev('mover', f, o); }
+      const g = o.t === 'orb' && b.mcd <= 0 ? ORB.kick : 1, f = hit(b, nx, ny, (px - qx) / dt * g, (py - qy) / dt * g, o.t === 'hammer' || o.t === 'walk' ? 1 : .55); if (g > 1 && f > .3) { const x = b.x - o.x, y = b.y - o.y, q = .45 * Math.min(f, 4) / (Math.hypot(x, y) || 1); b.vx += x * q; b.vy += y * q; } /* карусель сбрасывает мяч наружу, а не гоняет по кругу */ if (f > .4 && b.mcd <= 0) { b.mcd = .09; ev('mover', f, o); }
     }
   }
   return any;
@@ -234,7 +235,8 @@ const CATCH = 6.8, RIM = HR - .03;
 // поэтому прогон вперёд и настоящий мяч совпадают точно.
 let cur = null; const own = () => { cur.rs = (cur.rs || 7919) * 16807 % 2147483647; return cur.rs / 2147483647; }, UP = DT * .9;
 // Великан растёт, пока вокруг есть место. В узком проходе он меньше, иначе борта трясли бы его туда-сюда
-export function grow(b, C, big, d) { if (!big || b.z > .1) return b.r + Math.max(-d, Math.min(d, (big ? .5 : BR) - b.r)); if (b.r > BR && !clear(C, b.x, b.y, b.r - .03)) return Math.max(BR, b.r - d); return b.r < .5 && clear(C, b.x, b.y, b.r - .012) ? Math.min(.5, b.r + d) : b.r; }
+function free(C, x, y, r) { if (!clear(C, x, y, r)) return false; for (let i = 0; i < C.bumps.length; i++) { const o = C.bumps[i], q = (o.r || .42) + r; if ((x - o.x) ** 2 + (y - o.y) ** 2 < q * q) return false; } return true; }
+export function grow(b, C, big, d) { if (!big || b.z > .1) return b.r + Math.max(-d, Math.min(d, (big ? .5 : BR) - b.r)); if (b.r > BR && !free(C, b.x, b.y, b.r - .03)) return Math.max(BR, b.r - d); return b.r < .5 && free(C, b.x, b.y, b.r - .012) ? Math.min(.5, b.r + d) : b.r; }
 export function drive(b, C, t, ef, ev = none) {
   b.cube = ef.cube > t; b.soap = ef.soap > t; b.ghost = ef.ghost > t; b.alt = ef.shift > t; b.magnet = ef.magnet > t;
   if (ef.freeze > t && b.z <= 0) { b.vx = b.vy = b.rx = b.ry = b.w = b.rim = 0; return; } b.r = grow(b, C, ef.giant > t, UP); // во льду не растёт: иначе врос бы в борт
@@ -245,7 +247,7 @@ export function step(b, C, t, ev = none, rnd = Math.random) {
   if (b.can > 0) { const o = C.cannons[b.ci]; if (o) { loaded(b, o, t, ev); return; } b.can = 0; }
   const dt = DT, ground = b.z <= 0 && b.vz <= 0;
   let a = 1.6 * C.fr, k = .43, ax = 0, ay = 0, grip = GRIP, ice = false;
-  if (b.cd > 0) b.cd -= dt; b.mcd = b.mcd > 0 ? b.mcd - dt : 0;
+  if (b.cd > 0) b.cd -= dt; b.mcd = b.mcd > 0 ? b.mcd - dt : 0; b.bt = b.bt > 0 ? b.bt - dt : 0;
   if (b.cube) { a = 4.6; k = .9; } else if (b.soap) { a *= .4; k = .22; grip = GRIP_ICE; } // мыло: катится вдвое дальше, плохо зацепляется
   // still < .25: успокоившийся у планеты или в центре круга мяч лежит намертво, а не ползёт по волоску
   for (let i = 0; i < C.Z.length; i++) {
@@ -258,7 +260,7 @@ export function step(b, C, t, ev = none, rnd = Math.random) {
     else if (z.t === 'ice') { a = .2; k = .09; grip = GRIP_ICE; ice = true; }
     else if (z.t === 'boost') { if (b.vx * z.ux + b.vy * z.uy < 11) { ax += z.ux * 34; ay += z.uy * 34; } }
     else if (z.t === 'belt') { const sp = z.f || 2.2; let px = (z.ux * sp - b.vx) * 5, py = (z.uy * sp - b.vy) * 5; const pl = Math.hypot(px, py); if (pl > 5) { px *= 5 / pl; py *= 5 / pl; } ax += px; ay += py; a = 0; k = 0; }
-    else if (z.t === 'hill') { const d = Math.sqrt(dd); if (d > 1e-4) { const f = G * 5 / 7 * z.h * Math.PI / (2 * z.r) * Math.sin(Math.PI * d / z.r); ax += (b.x - z.x) / d * f; ay += (b.y - z.y) / d * f; } }
+    else if (z.t === 'hill') { const d = Math.sqrt(dd); if (d > 1e-4) { const f = (b.roll > 8 && speed(b) < .6 ? Math.max(0, 1 - (b.roll - 8) / 2) : 1) /* ползёт дольше 8 с: пусть встанет, иначе не ударить */ * G * 5 / 7 * z.h * Math.PI / (2 * z.r) * Math.sin(Math.PI * d / z.r); ax += (b.x - z.x) / d * f; ay += (b.y - z.y) / d * f; } }
     else if (z.t === 'disc' && b.still < .25) { let px = (-z.sp * (b.y - z.y) - b.vx) * 4, py = (z.sp * (b.x - z.x) - b.vy) * 4; const pl = Math.hypot(px, py); if (pl > 5) { px *= 5 / pl; py *= 5 / pl; } ax += px; ay += py; a = 0; k = 0; }
     else if (z.t === 'jet') { if (b.cd <= 0 && jetOn(z.o, t)) { const s = speed(b); if (s < 1.6) { const a = rad(z.o.d ?? 90); b.vx = Math.cos(a) * 1.6; b.vy = Math.sin(a) * 1.6; } else if (s > 5) { b.vx *= 5 / s; b.vy *= 5 / s; } b.rx = b.vx; b.ry = b.vy; b.rim = 0; b.vz = 5; b.z = .01; b.cd = .4; ev('jet', 1); } }
     else if (z.t === 'pad') { if (b.cd <= 0) { const s = Math.max(PAD_V, Math.min(speed(b), 7)); b.vx = b.rx = z.ux * s; b.vy = b.ry = z.uy * s; b.rim = 0; b.vz = PAD_VZ; b.z = .01; b.cd = .4; ev('pad', 1); } }
@@ -302,7 +304,7 @@ export function step(b, C, t, ev = none, rnd = Math.random) {
   let on = false; if (b.z < WALL_H) on = walls(b, C, ev, rnd); else if (!C.isl) air(b, C, ev, rnd);
   if (b.z < .7) {
     let moved = false;
-    for (let i = 0; i < C.bumps.length; i++) { const o = C.bumps[i], r = (o.r || .42) + b.r, dx = b.x - o.x, dy = b.y - o.y, d = Math.hypot(dx, dy); if (d < r && d > 1e-6) { const out = Math.min(r - d, Math.max(.07, speed(b) * dt + .01)); b.x += dx / d * out; b.y += dy / d * out; if (o.t === 'grav') { const f = hit(b, dx / d, dy / d, 0, 0, .55); if (f > .5) ev('wall', f); continue; } hit(b, dx / d, dy / d, 0, 0, .9, b.roll < 7 ? 5 : Math.max(1, 12 - b.roll)); /* после 7 с бампер устаёт: вечных рикошетов не бывает */ if (b.mcd <= 0) { b.mcd = .06; ev('bump', 5, o); } moved = true; } }
+    for (let i = 0; i < C.bumps.length; i++) { const o = C.bumps[i], r = (o.r || .42) + b.r, dx = b.x - o.x, dy = b.y - o.y, d = Math.hypot(dx, dy); if (d < r && d > 1e-6) { const out = Math.min(r - d, Math.max(.07, speed(b) * dt + .01)); b.x += dx / d * out; b.y += dy / d * out; if (o.t === 'grav') { const f = hit(b, dx / d, dy / d, 0, 0, .55); if (f > .5) ev('wall', f); continue; } b.bn = b.bt > 0 ? b.bn + 1 : 0; b.bt = .3; /* застрял между бампером и бортом: с каждым касанием отдача слабее */ const e = Math.max(0, Math.min(1, 1.75 - b.bn * .15)); hit(b, dx / d, dy / d, 0, 0, .5 + .4 * e, e * (b.roll < 7 ? 5 : b.roll < 12 ? Math.max(1, 12 - b.roll) : 0)); /* после 7 с бампер устаёт: вечных рикошетов не бывает */ if (b.mcd <= 0) { b.mcd = .06; ev('bump', 5, o); } moved = true; } }
     for (let i = 0; i < C.springs.length; i++) { const o = C.springs[i], s = o.s, r = .17 + b.r, dd = sd2(s[0], s[1], s[2], s[3], b.x, b.y); if (dd >= r * r || dd < 1e-12) continue; const u = SV[0], d = Math.sqrt(dd), nx = (b.x - s[0] - (s[2] - s[0]) * u) / d, ny = (b.y - s[1] - (s[3] - s[1]) * u) / d, out = Math.min(r - d, Math.max(.07, speed(b) * dt + .01)); b.x += nx * out; b.y += ny * out; hit(b, nx, ny, 0, 0, 1, b.roll < 7 ? 6.5 : Math.max(1, 12 - b.roll)); if (b.mcd <= 0) { b.mcd = .06; ev('bump', 5, o); } moved = true; }
     if (C.movers.length && movers(b, C, t, ev)) { if (b.z < WALL_H) { on = walls(b, C, ev, rnd) || on; squeeze(b, C, t); } } else if (moved && b.z < WALL_H) on = walls(b, C, ev, rnd) || on;
   }

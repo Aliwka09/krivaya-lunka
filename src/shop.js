@@ -83,7 +83,7 @@ function pick(k, it) { sfx('tap'); if (inv) { if (P.look[k] !== it.id) { store.w
 function count(from) { clearInterval(timer); const to = P.coins, t0 = performance.now(); X.ui.coins(from); timer = setInterval(() => { const q = Math.min(1, (performance.now() - t0) / 600); X.ui.coins(Math.round(from + (to - from) * (1 - (1 - q) ** 3))); if (q >= 1) clearInterval(timer); }, 33); }
 function pack(id) {
   const c = P.coins, b = $('#sBuy'); if (!store.pack(id)) { sfx('no'); buzz(30); b.classList.remove('no'); void b.offsetWidth; b.classList.add('no'); X.ui.note('Монеты дают за матчи и задания'); return; }
-  count(c); draw(); sfx('coin'); buzz([15, 25]); document.querySelector(`[data-id="p${id}"]`)?.classList.add('pop');
+  count(c); draw(); sfx('coin'); buzz([15, 25]); X.ui.note('Готово! В «Мусабаке» лежит под кнопкой с монетой'); document.querySelector(`[data-id="p${id}"]`)?.classList.add('pop');
 }
 function buy(k, it, seen) {
   if (store.price(k, it.id) !== seen) { draw(); X.ui.note('Наступил новый день, скидки сменились'); return; }

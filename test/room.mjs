@@ -26,7 +26,7 @@ const give = (r, id, k) => { P(r, id).held = [k]; }, use = (r, id, to) => r.msg(
 }
 { // иммунитет: та же подлянка подряд не проходит и не сгорает, другая проходит, трёх эффектов хватит
   const r = room('a', 'b', 'c'); give(r, 'a', 'freeze'); use(r, 'a', 'b'); give(r, 'c', 'freeze'); use(r, 'c', 'b'); assert.equal(box.c.at(-1).why, 'immune'); assert.deepEqual(P(r, 'c').held, ['freeze'], 'подлянка осталась'); now += PRANK_MS.freeze + 500; use(r, 'c', 'b'); assert.equal(P(r, 'c').held.length, 1); use(r, 'c', 'a'); assert.equal(P(r, 'c').held.length, 0, 'другого можно');
-  now += 10000; give(r, 'c', 'freeze'); use(r, 'c', 'b'); assert.equal(P(r, 'c').held.length, 0, 'иммунитет кончился'); for (const k of ['cube', 'giant']) { give(r, 'a', k); use(r, 'a', 'b'); assert.equal(P(r, 'a').held.length, 0); } give(r, 'a', 'ink'); use(r, 'a', 'b'); assert.equal(P(r, 'a').held.length, 1, 'не больше трёх эффектов');
+  now += 20000; give(r, 'c', 'freeze'); use(r, 'c', 'b'); assert.equal(P(r, 'c').held.length, 0, 'иммунитет кончился'); for (const k of ['cube', 'giant']) { give(r, 'a', k); use(r, 'a', 'b'); assert.equal(P(r, 'a').held.length, 0); } give(r, 'a', 'ink'); use(r, 'a', 'b'); assert.equal(P(r, 'a').held.length, 1, 'не больше трёх эффектов');
   give(r, 'a', 'magnet'); use(r, 'a'); assert.equal(P(r, 'a').held.length, 0, 'магнит себе всегда');
   const q = room('a', 'b', 'c'); give(q, 'a', 'cube'); use(q, 'a', 'b'); assert(P(q, 'b').im.cube); now = q.end + 1; q.tick(); now = q.end + 1; q.tick(); now = q.t0 + 1; assert.deepEqual(P(q, 'b').im, {}, 'на новой лунке всё с чистого листа');
 }
@@ -70,8 +70,11 @@ const fin = (r, id, n, ms = 1000) => { now += ms; r.msg(id, { t: 'in', n }); }, 
   fin(r, 'a', 15); fin(r, 'b', 1); fin(r, 'c', 2); assert.equal(r.phase, 'play'); res(r); assert.deepEqual(r.players.map(p => p.pt[0]), [5, 3, 2, 0]); assert(st(r, 'd').miss); assert.deepEqual(r.rank(), ['a', 'b', 'c', 'd']); r.msg('d', { t: 'in', n: 3, h: r.key }); assert.equal(P(r, 'd').pt[0], 1); assert.equal(P(r, 'c').pt[0], 2);
   go(r); fin(r, 'b', 9); fin(r, 'c', 1); fin(r, 'a', 1); fin(r, 'd', 1); res(r); assert.deepEqual(r.places(r.players), [1, 0, 2, 3]); assert.equal(st(r, 'b').pl, 0); r.leave('d'); r.join('e', { name: 'e' }); go(r); fin(r, 'a', 1); fin(r, 'b', 1); fin(r, 'c', 1); res(r); go(r); assert.equal(r.phase, 'final'); assert.deepEqual(r.places(r.players), [0, 1, 2, 3]);
 }
-{ // хаос: подлянка на старте, кубики чаще, бьёт по всем, живёт дольше
-  const r = play('chaos', 3, 'a', 'b', 'c'); assert(r.players.every(p => p.held.length === 1)); give(r, 'a', 'cube'); use(r, 'a', 'b'); const m = box.b.at(-1); assert.deepEqual(m.to, ['b', 'c']); assert.equal(m.until, now + PRANK_MS.cube * 1.5); r.msg('a', { t: 'box', i: 0 }); assert.equal(r.boxes[0], now + CHAOS_BOX); give(r, 'b', 'freeze'); use(r, 'b', 'a'); assert.equal(box.a.at(-1).until, now + PRANK_MS.freeze, 'лёд не длиннее');
+{ // все подлянки одной длины, кроме мгновенных
+  assert.deepEqual([...new Set(Object.entries(PRANK_MS).filter(([k]) => !['kick', 'gust', 'tomato'].includes(k)).map(x => x[1]))], [8000]);
+}
+{ // хаос: подлянка на старте, кубики чаще, бьёт по всем
+  const r = play('chaos', 3, 'a', 'b', 'c'); assert(r.players.every(p => p.held.length === 1)); give(r, 'a', 'cube'); use(r, 'a', 'b'); const m = box.b.at(-1); assert.deepEqual(m.to, ['b', 'c']); assert.equal(m.until, now + PRANK_MS.cube); r.msg('a', { t: 'box', i: 0 }); assert.equal(r.boxes[0], now + CHAOS_BOX); give(r, 'b', 'freeze'); use(r, 'b', 'a'); assert.equal(box.a.at(-1).until, now + PRANK_MS.freeze, 'лёд не длиннее');
 }
 { // на вылет: худший уходит в зрители, не играет, но шалит; один оставшийся победил
   const r = play('out', 9, 'a', 'b', 'c', 'd'); fin(r, 'a', 2); fin(r, 'b', 3); fin(r, 'c', 4); fin(r, 'd', 5); res(r); assert.equal(P(r, 'd').out, 0); assert.equal(r.last, false); go(r); assert.equal(r.i, 1); assert(P(r, 'd').done && P(r, 'd').held.length === 1); r.msg('d', { t: 'in', n: 1 }); assert.equal(P(r, 'd').sc[1], 0, 'вылетевший не играет');

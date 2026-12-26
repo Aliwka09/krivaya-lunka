@@ -9,7 +9,7 @@ export const hasFx = k => typeof art?.[k] === 'function';
 export const tico = k => ico(k);
 // короткое имя на полке, полное имя, что делает, что видит жертва, что видят остальные
 export const TRK = {
-  ice: ['Лёд', 'Заморозка', 'Мяч во льду, бить нельзя 6 секунд', f => `${f} морозит тебя! 6 секунд без удара`, t => `${t} во льду`],
+  ice: ['Лёд', 'Заморозка', 'Мяч во льду, бить нельзя 8 секунд', f => `${f} морозит тебя! 8 секунд без удара`, t => `${t} во льду`],
   giant: ['Великан', 'Великан', 'Мяч раздувается и не влезает в лунку', f => `${f} раздувает тебя! В лунку не влезть`, t => `${t} не влезает в лунку`],
   mix: ['Карусель', 'Карусель', 'Варианты ответа меняются местами', f => `${f} крутит твои ответы`, t => `${t} ловит ответы`],
   fog: ['Туман', 'Туман', 'Вопрос 4 секунды в тумане', f => `${f} напускает туман`, t => `${t} в тумане`],
@@ -39,10 +39,10 @@ export class Tricks {
   state() { const m = this.me; if (m) this.left = BUY_MAX - (m.tk || 0); this.draw(); }
   draw() {
     const e = $('#trk'), on = this.on && !!this.z.key, sh = !!this.me?.sh; $('#bTrk').classList.toggle('sel', on); if (this.sh !== sh) { this.sh = sh; $('#bTrk i').innerHTML = sh ? tico('shield') : ''; }
-    let h = ''; if (on) {
-      const top = (t, s) => `<header><b>${t}</b><span>${s}</span><em>${ico('coin')}${store.p.coins}</em><button data-x="1" aria-label="${this.k ? 'Назад' : 'Закрыть'}">${ico('cross')}</button></header>`;
+    const have = !this.z.key ? 0 : Object.keys(TRICKS).reduce((a, k) => a + store.bag(k), 0); if (this.hv !== have) { this.hv = have; const u = $('#bTrk u'); u.textContent = have; u.hidden = !have; } let h = ''; if (on) {
+      const own = k => store.bag(k) ? 0 : 1, top = (t, s) => `<header><b>${t}</b><span>${s}</span><em>${ico('coin')}${store.p.coins}</em><button data-x="1" aria-label="${this.k ? 'Назад' : 'Закрыть'}">${ico('cross')}</button></header>`;
       if (this.k) h = top(TRK[this.k][1], 'Кому?') + `<div class="tw">${this.foes.map(p => { const s = Math.ceil(((p.hx || 0) + HEX_GAP - this.z.conn.now()) / 1000); return `<button data-to="${esc(p.id)}"${s > 0 ? ' disabled' : ''}>${this.ui.av(p)}<span>${esc(p.name)}</span>${s > 0 ? `<em>${s} с</em>` : p.sh ? tico('shield') : ''}</button>`; }).join('') || '<p>Все уже в лунке</p>'}</div>`;
-      else h = top('Пакости', this.left > 0 ? `ещё ${this.left}` : 'до новой лунки') + `<div class="tks">${Object.keys(TRICKS).map(k => { const n = store.bag(k), no = this.left < 1 || k === 'shield' && (sh || this.z.done); return `<button data-k="${k}" class="${!n && store.p.coins < TRICKS[k] ? 'poor' : ''}${this.pend?.k === k ? ' wait' : ''}" aria-label="${TRK[k][1]}. ${TRK[k][2]}"${no ? ' disabled' : ''}>${tico(k)}<b>${TRK[k][0]}</b><em>${n ? `есть ${n}` : ico('coin') + TRICKS[k]}</em></button>`; }).join('')}</div>`;
+      else h = top('Пакости', this.left > 0 ? `ещё ${this.left}` : 'до новой лунки') + `<div class="tks">${Object.keys(TRICKS).sort((a, b) => own(a) - own(b)).map(k => { const n = store.bag(k), no = this.left < 1 || k === 'shield' && (sh || this.z.done); return `<button data-k="${k}" class="${!n && store.p.coins < TRICKS[k] ? 'poor' : ''}${this.pend?.k === k ? ' wait' : ''}" aria-label="${TRK[k][1]}. ${TRK[k][2]}"${no ? ' disabled' : ''}>${tico(k)}<b>${TRK[k][0]}</b><em>${n ? `есть ${n}` : ico('coin') + TRICKS[k]}</em></button>`; }).join('')}</div>`;
     }
     if (this.h !== h) { const s = $('#trk .tks')?.scrollLeft; this.h = h; e.innerHTML = h; const t = $('#trk .tks'); if (t && s) t.scrollLeft = s; } if (e.classList.contains('on') !== on) { e.classList.toggle('on', on); $('#hud').classList.toggle('trk', on); } this.z.fit();
   }

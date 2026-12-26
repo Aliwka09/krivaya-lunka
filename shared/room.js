@@ -2,18 +2,19 @@
 import { MAPS, WORLDS, LIMIT, NEW } from './maps.js';
 import { MODES, RACE, racing, sum } from './modes.js';
 import { MOVERS } from './physics.js';
-import { Ask, QLIMIT, QRUSH, QLAST } from './ask.js';
+import { Ask, QLIMIT, QRUSH, QLAST, FX_MS } from './ask.js';
 export const PRANKS = ['freeze', 'cube', 'reverse', 'giant', 'kick', 'ink', 'magnet', 'soap', 'blind', 'ghost', 'mirror'];
 // Шалости зрителя: одна за лунку. tomato шлёпается на экран, gust слегка сдувает мяч, luck помогает следующему удару
 export const JESTS = ['tomato', 'gust', 'luck'], GOOD = ['magnet', 'luck', 'ghost', 'mirror']; // soap: мыло, мяч скользит; blind: прицел без точек; ghost: сквозь препятствия; mirror: следующая подлянка вернётся тому, кто её пустил
-export const PRANK_MS = { freeze: 4000, cube: 14000, reverse: 15000, giant: 10000, kick: 300, ink: 6000, magnet: 15000, tomato: 3000, gust: 300, luck: 25000, soap: 14000, blind: 20000, ghost: 15000, mirror: 40000 };
-// Хаос: кубики возвращаются быстрее, долгие подлянки длятся в полтора раза дольше
-export const CHAOS_BOX = 4000, CHAOS_LONG = 1.5, LONG = ['cube', 'reverse', 'giant', 'ink', 'soap', 'blind'];
+// Все подлянки длятся одинаково, FX_MS. Мгновенные: пинок, ветерок, помидор
+export const PRANK_MS = { freeze: FX_MS, cube: FX_MS, reverse: FX_MS, giant: FX_MS, kick: 300, ink: FX_MS, magnet: FX_MS, tomato: 3000, gust: 300, luck: FX_MS, soap: FX_MS, blind: FX_MS, ghost: FX_MS, mirror: FX_MS };
+// Хаос: кубики возвращаются быстрее
+export const CHAOS_BOX = 4000;
 // Все зрители вместе трогают одного игрока не чаще, чем раз в HUSH: последнего не затравить
 export const HUSH = 7000, RACE_MAX = 99;
 export const MAXP = 4, MAXSTROKES = 15, BOX_MS = 12000, LOBBY_KEEP = 90e3;
 // После подлянки у жертвы иммунитет к такой же (сверх её действия), и не больше MAXFX чужих эффектов разом
-export const IMMUNE_MS = { freeze: 10000, kick: 4000, tomato: 8000, gust: 8000 }, IMMUNE = 6000, MAXFX = 3;
+export const IMMUNE_MS = { freeze: 20000, kick: 4000, tomato: 8000, gust: 8000 }, IMMUNE = 6000, MAXFX = 3;
 // Чьё действие ещё идёт: по записям иммунитета. «Наоборот» тратится ударом, о нём сервер не знает
 export const running = (im, n) => Object.entries(im || {}).map(([k, t]) => [k, t - (IMMUNE_MS[k] ?? IMMUNE)]).filter(([k, t]) => t > n && !['reverse', 'kick', 'gust', 'blind'].includes(k));
 export const RUSH = 60000, LASTCALL = 30000; // добивание после первого финиша; когда из трёх-четырёх остался один
@@ -207,7 +208,7 @@ export class Room {
         if (jest ? !by || p.jest || !JESTS.includes(kind) : !kind) break;
         const foes = this.players.filter(q => q !== p && q.on && !q.done), one = foes.filter(q => q.id === m.to), good = GOOD.includes(kind); let to = good && !by ? [p] : !by && chaos ? foes : one;
         if (!to.length) { this.send(id, { t: 'nope' }); break; }
-        const back = [], until = n + PRANK_MS[kind] * (chaos && !by && LONG.includes(kind) ? CHAOS_LONG : 1);
+        const back = [], until = n + PRANK_MS[kind];
         if (good && by) { const g = to[0].gd ||= {}; if (g[kind] > n) { this.send(id, { t: 'nope', why: 'have' }); break; } g[kind] = until; }
         else if (!good) { const hit = to.filter(q => !(by && q.hush > n) && this.open(q, kind, n)); if (!hit.length) { this.send(id, { t: 'nope', why: 'immune', to: to.map(q => q.id), until: Math.max(...to.map(q => q.im[kind] || 0)) }); break; } to = hit; for (const q of to) { if (q.mir > n) back.push(q); else this.mark(q, kind, until); if (by) q.hush = n + HUSH; } to = to.filter(q => !back.includes(q)); }
         if (jest) p.jest = true; else p.held.splice(s, 1); if (kind === 'mirror') to[0].mir = until; const a = kind === 'gust' ? Math.round(this.rnd() * 628) / 100 : undefined;

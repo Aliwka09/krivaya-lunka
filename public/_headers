@@ -13,3 +13,5 @@
   Cache-Control: public, max-age=604800
 /ui/*
   Cache-Control: public, max-age=604800
+/snd/*
+  Cache-Control: public, max-age=604800
