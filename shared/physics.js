@@ -236,17 +236,18 @@ export function step(b, C, t, ev = none, rnd = Math.random) {
   let a = 1.6 * C.fr, k = .43, ax = 0, ay = 0, grip = GRIP, ice = false;
   if (b.cd > 0) b.cd -= dt; b.mcd = b.mcd > 0 ? b.mcd - dt : 0;
   if (b.cube) { a = 4.6; k = .9; }
+  // still < .25: успокоившийся у планеты или в центре круга мяч лежит намертво, а не ползёт по волоску
   for (let i = 0; i < C.Z.length; i++) {
     const z = C.Z[i], c = z.c, dd = sd2(c[0], c[1], c[2], c[3], b.x, b.y); if (dd > c[4] * c[4]) continue;
     if (z.t === 'wind') { if (b.z < 1.5) { ax += z.ux * z.f; ay += z.uy * z.f; } continue; }
-    if (z.t === 'grav') { if (b.z < 1.2) { const d = Math.sqrt(dd) || 1, f = z.f * (1 - d / z.R) + z.f * .15; ax += (z.x - b.x) / d * f; ay += (z.y - b.y) / d * f; } continue; }
+    if (z.t === 'grav') { if (b.z < 1.2 && b.still < .25) { const d = Math.sqrt(dd) || 1, f = z.f * (1 - d / z.R) + z.f * .15; ax += (z.x - b.x) / d * f; ay += (z.y - b.y) / d * f; } continue; }
     if (!ground) { if (z.t === 'sand') grip = GRIP_SAND; else if (z.t === 'ice') grip = GRIP_ICE; continue; }
     if (z.t === 'sand') { a = 8; k = 1.6; grip = GRIP_SAND; ice = false; }
     else if (z.t === 'ice') { a = .2; k = .09; grip = GRIP_ICE; ice = true; }
     else if (z.t === 'boost') { if (b.vx * z.ux + b.vy * z.uy < 11) { ax += z.ux * 34; ay += z.uy * 34; } }
     else if (z.t === 'belt') { const sp = z.f || 2.2; let px = (z.ux * sp - b.vx) * 5, py = (z.uy * sp - b.vy) * 5; const pl = Math.hypot(px, py); if (pl > 5) { px *= 5 / pl; py *= 5 / pl; } ax += px; ay += py; a = 0; k = 0; }
     else if (z.t === 'hill') { const d = Math.sqrt(dd); if (d > 1e-4) { const f = G * 5 / 7 * z.h * Math.PI / (2 * z.r) * Math.sin(Math.PI * d / z.r); ax += (b.x - z.x) / d * f; ay += (b.y - z.y) / d * f; } }
-    else if (z.t === 'disc') { let px = (-z.sp * (b.y - z.y) - b.vx) * 4, py = (z.sp * (b.x - z.x) - b.vy) * 4; const pl = Math.hypot(px, py); if (pl > 5) { px *= 5 / pl; py *= 5 / pl; } ax += px; ay += py; a = 0; k = 0; }
+    else if (z.t === 'disc' && b.still < .25) { let px = (-z.sp * (b.y - z.y) - b.vx) * 4, py = (z.sp * (b.x - z.x) - b.vy) * 4; const pl = Math.hypot(px, py); if (pl > 5) { px *= 5 / pl; py *= 5 / pl; } ax += px; ay += py; a = 0; k = 0; }
     else if (z.t === 'pad') { if (b.cd <= 0) { const s = Math.max(PAD_V, Math.min(speed(b), 7)); b.vx = b.rx = z.ux * s; b.vy = b.ry = z.uy * s; b.rim = 0; b.vz = PAD_VZ; b.z = .01; b.cd = .4; ev('pad', 1); } }
     else if (z.t === 'water' && Math.sqrt(dd) < c[4] - .1) { ev('splash', 1); respawn(b); return; }
   }
